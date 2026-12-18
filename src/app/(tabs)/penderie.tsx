@@ -5,14 +5,16 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Chip } from '@/components/Chip';
+import { useSettings } from '@/lib/settings';
 import { CATEGORIES } from '@/lib/tags';
 import { deleteGarment, listGarments, photoUri, type Garment } from '@/lib/wardrobe';
 import { colors, radius, spacing, type } from '@/theme';
 
-const ALL = 'Tout';
+const ALL = 'all';
 
 export default function Wardrobe() {
   const db = useSQLiteContext();
+  const { t, label } = useSettings();
   const [filter, setFilter] = useState<string>(ALL);
   const [items, setItems] = useState<Garment[]>([]);
 
@@ -23,20 +25,20 @@ export default function Wardrobe() {
   useFocusEffect(load);
 
   const confirmDelete = (g: Garment) =>
-    Alert.alert('Retirer ce vêtement ?', g.name, [
-      { text: 'Annuler', style: 'cancel' },
-      { text: 'Retirer', style: 'destructive', onPress: () => deleteGarment(db, g).then(load) },
+    Alert.alert(t.wardrobe.removeTitle, g.name, [
+      { text: t.outfits.cancel, style: 'cancel' },
+      { text: t.wardrobe.remove, style: 'destructive', onPress: () => deleteGarment(db, g).then(load) },
     ]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Text style={type.title}>Ma penderie</Text>
+        <Text style={type.title}>{t.wardrobe.title}</Text>
         <Pressable
           style={styles.add}
           onPress={() => router.push('/ajouter')}
           accessibilityRole="button"
-          accessibilityLabel="Ajouter un vêtement en photo"
+          accessibilityLabel={t.wardrobe.addLabel}
         >
           <Text style={styles.addText}>+</Text>
         </Pressable>
@@ -45,7 +47,7 @@ export default function Wardrobe() {
       <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
           {[ALL, ...CATEGORIES].map((c) => (
-            <Chip key={c} label={c} selected={filter === c} onPress={() => setFilter(c)} />
+            <Chip key={c} label={c === ALL ? t.wardrobe.all : label('category', c)} selected={filter === c} onPress={() => setFilter(c)} />
           ))}
         </ScrollView>
       </View>
@@ -58,16 +60,16 @@ export default function Wardrobe() {
         contentContainerStyle={styles.grid}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>{filter === ALL ? 'Ta penderie est vide' : `Aucun vêtement dans « ${filter} »`}</Text>
-            <Text style={styles.emptyText}>Prends tes vêtements en photo pour que je puisse composer tes tenues.</Text>
+            <Text style={styles.emptyTitle}>{filter === ALL ? t.wardrobe.empty : t.wardrobe.emptyIn(label('category', filter))}</Text>
+            <Text style={styles.emptyText}>{t.wardrobe.emptyText}</Text>
           </View>
         }
         renderItem={({ item }) => (
-          <Pressable style={styles.card} onLongPress={() => confirmDelete(item)} accessibilityHint="Appui long pour retirer">
+          <Pressable style={styles.card} onLongPress={() => confirmDelete(item)} accessibilityHint={t.wardrobe.removeHint}>
             <Image source={{ uri: photoUri(item.photo) }} style={styles.photo} contentFit="cover" />
             <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
             <Text style={styles.tags} numberOfLines={2}>
-              {[item.category, item.color, ...item.occasions.slice(0, 1)].join(' · ')}
+              {[label('category', item.category), label('color', item.color), ...item.occasions.slice(0, 1).map((o) => label('occasion', o))].join(' · ')}
             </Text>
           </Pressable>
         )}

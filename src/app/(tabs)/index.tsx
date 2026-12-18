@@ -3,11 +3,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { useSettings } from '@/lib/settings';
 import { countGarments } from '@/lib/wardrobe';
 import { colors, radius, serif, spacing, type } from '@/theme';
 
 export default function Home() {
   const db = useSQLiteContext();
+  const { t } = useSettings();
   const [count, setCount] = useState(0);
 
   useFocusEffect(
@@ -16,7 +18,7 @@ export default function Home() {
     }, [db]),
   );
 
-  const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const today = new Date().toLocaleDateString(t.locale, { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -25,35 +27,35 @@ export default function Home() {
           <Text style={styles.brand}>
             <Text style={{ fontStyle: 'italic', color: colors.goldText }}>Easy</Text> Dress
           </Text>
-          <Pressable style={styles.avatar} onPress={() => router.push('/profil')} accessibilityRole="button" accessibilityLabel="Mon profil">
-            <Text style={styles.avatarText}>Profil</Text>
+          <Pressable style={styles.avatar} onPress={() => router.push('/profil')} accessibilityRole="button" accessibilityLabel={t.profile.screenTitle}>
+            <Text style={styles.avatarText}>{t.home.profile}</Text>
           </Pressable>
         </View>
         <View style={{ gap: spacing.xs }}>
           <Text style={type.eyebrow}>{today}</Text>
-          <Text style={type.title}>On s’habille pour quoi ?</Text>
+          <Text style={type.title}>{t.home.title}</Text>
         </View>
 
         <Pressable style={styles.hero} onPress={() => router.navigate('/tenues')} accessibilityRole="button">
-          <Text style={[type.eyebrow, { color: colors.gold }]}>Nouvelle tenue</Text>
-          <Text style={styles.heroTitle}>Décris ton événement, je compose ta tenue.</Text>
+          <Text style={[type.eyebrow, { color: colors.gold }]}>{t.home.newOutfit}</Text>
+          <Text style={styles.heroTitle}>{t.home.heroTitle}</Text>
           <View style={styles.heroButton}>
-            <Text style={styles.heroButtonText}>Créer ma tenue</Text>
+            <Text style={styles.heroButtonText}>{t.home.heroButton}</Text>
           </View>
         </Pressable>
 
         <Pressable style={styles.card} onPress={() => router.navigate('/penderie')} accessibilityRole="button">
           <View style={{ gap: 4 }}>
-            <Text style={styles.cardTitle}>Ma penderie</Text>
+            <Text style={styles.cardTitle}>{t.home.wardrobe}</Text>
             <Text style={styles.cardSub}>
-              {count === 0 ? 'Vide pour l\u2019instant · ajoute un vêtement en photo' : `${count} pièce${count > 1 ? 's' : ''}`}
+              {count === 0 ? t.home.wardrobeEmpty : t.home.pieces(count)}
             </Text>
           </View>
           <Text style={styles.chevron}>›</Text>
         </Pressable>
 
         <Pressable style={styles.card} onPress={() => router.push('/ajouter')} accessibilityRole="button">
-          <Text style={styles.cardTitle}>Ajouter un vêtement</Text>
+          <Text style={styles.cardTitle}>{t.home.add}</Text>
           <Text style={styles.chevron}>+</Text>
         </Pressable>
       </ScrollView>

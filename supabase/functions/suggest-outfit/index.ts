@@ -1,78 +1,141 @@
-// Fonction Supabase (Deno) : compose une tenue à partir du profil, de la penderie,
-// de l'événement et du budget. Cherche sur le web les pièces à acheter, avec leurs liens.
+// Supabase function (Deno): completes a look. The person has placed some pieces on the
+// mannequin; for every empty spot it returns up to three ideas from their wardrobe and/or
+// up to three pieces to buy, found with web search in stores of their shopping city first
+// (Manhattan by default), with links, and always within the budget.
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
-const client = new Anthropic(); // lit ANTHROPIC_API_KEY
+const client = new Anthropic(); // reads ANTHROPIC_API_KEY
 const MAX_RESUMES = 4;
+const SLOTS = ['outerwear', 'top', 'bottom', 'shoes', 'accessory'];
+const CATEGORIES = ['tops', 'bottoms', 'dresses', 'outerwear', 'shoes', 'accessories'];
+const LANGUAGE_NAMES: Record<string, string> = { en: 'English', fr: 'French' };
+const DEFAULT_CITY = 'Manhattan, New York';
 
-const PROPOSE_OUTFIT: Anthropic.Beta.BetaTool = {
-  name: 'propose_outfit',
-  description: 'Rend la tenue finale. À appeler une seule fois, quand la tenue est complète.',
+const PROPOSE_LOOK: Anthropic.Beta.BetaTool = {
+  name: 'propose_look',
+  description: 'Returns the ideas for the look. Call it once, when every empty spot has its ideas.',
   strict: true,
   input_schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['title', 'garmentIds', 'purchases', 'explanation'],
+    required: ['title', 'explanation', 'slots'],
     properties: {
-      title: { type: 'string', description: 'Titre court et élégant de la tenue' },
-      garmentIds: {
+      title: { type: 'string', description: 'Short, elegant title for the look' },
+      explanation: { type: 'string', description: 'Two or three sentences: why these ideas work with the chosen pieces' },
+      slots: {
         type: 'array',
-        items: { type: 'string' },
-        description: 'Identifiants des pièces de la penderie retenues',
-      },
-      purchases: {
-        type: 'array',
-        description: 'Pièces à acheter pour compléter la tenue, trouvées via la recherche web',
+        description: 'One entry per empty spot',
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['name', 'category', 'store', 'price', 'url', 'why'],
+          required: ['slot', 'wardrobeIds', 'shop'],
           properties: {
-            name: { type: 'string' },
-            category: { type: 'string' },
-            store: { type: 'string', description: 'Enseigne, et adresse du magasin si pertinent' },
-            price: { type: 'number', description: 'Prix en euros (ou devise locale) vu sur la page' },
-            url: { type: 'string', description: 'Lien https exact de la page produit trouvée' },
-            why: { type: 'string', description: 'Une phrase : pourquoi cette pièce' },
+            slot: { type: 'string', enum: SLOTS },
+            wardrobeIds: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Up to 3 ids of wardrobe pieces that fit this spot, best first. Empty when the source is "shop".',
+            },
+            shop: {
+              type: 'array',
+              description: 'Up to 3 different pieces to buy for this spot, cheapest first. Empty when the source is "wardrobe".',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['name', 'category', 'store', 'address', 'price', 'url', 'why'],
+                properties: {
+                  name: { type: 'string' },
+                  category: { type: 'string', enum: CATEGORIES },
+                  store: { type: 'string', description: 'Store or brand name' },
+                  address: { type: 'string', description: 'Street address of a store in the shopping city, or "" if online only' },
+                  price: { type: 'number', description: 'Price seen on the page, in the requested currency' },
+                  url: { type: 'string', description: 'Exact https link of the product page found' },
+                  why: { type: 'string', description: 'One sentence: why this piece goes with the look' },
+                },
+              },
+            },
           },
         },
       },
-      explanation: { type: 'string', description: 'Deux ou trois phrases : pourquoi cette tenue convient' },
     },
   },
 };
 
-const SYSTEM = `Tu es le styliste personnel de l'app Easy Dress. Tu composes une tenue complète et cohérente.
+const SYSTEM = `You are the personal stylist of the Easy Dress app. The person builds a look on a mannequin:
+they place the pieces they want to wear, and you suggest what goes in the empty spots.
 
-Règles :
-- Pars d'abord de la penderie de la personne : réutilise ses pièces quand elles conviennent.
-- Ne propose un achat que pour combler un vrai manque. Le total des achats ne dépasse jamais le budget.
-- Pour chaque achat, utilise la recherche web pour trouver une vraie page produit disponible, dans la taille de la personne si possible, chez une enseigne qui livre dans sa ville ou y a un magasin. Ne donne que des liens que tu as vus dans les résultats de recherche ; n'invente jamais une URL ni un prix.
-- Tiens compte de la morphologie, des tailles, du style et de l'occasion.
-- Quand tu as fini, appelle l'outil propose_outfit. Écris en français.`;
+Spots: outerwear, top (a top or a dress), bottom, shoes, accessory. A dress in the top spot covers the bottom spot.
+
+Rules:
+- Every idea must go with the pieces already placed, the occasion, the season, the body shape, sizes and style.
+- Source "wardrobe": only ideas from the person's wardrobe (wardrobeIds), no shopping.
+  Source "shop": only pieces to buy. Source "mix": both, wardrobe ideas when they fit, and pieces to buy.
+- Give several real options per empty spot (up to 3 of each kind), different from each other.
+- Budget: the person will pick one idea per spot. Even if they pick the most expensive idea of every spot,
+  the total must stay within the budget. Split the budget between the spots accordingly.
+- For each piece to buy, use web search to find a real product page that is available, in the person's size if possible.
+  Favour stores that have a shop in the person's shopping city, and give that shop's street address; otherwise pick
+  stores that deliver there. Only give links you saw in the search results; never invent a URL or a price.
+- Tags in the wardrobe and the event are keys in English (e.g. "outerwear", "evening"); the person may use another language.
+- When you are done, call the propose_look tool.`;
+
+type Body = {
+  profile?: unknown;
+  wardrobe?: unknown[];
+  pinned?: Record<string, unknown>;
+  emptySlots?: string[];
+  request?: { budget?: number; source?: string };
+  language?: string;
+  city?: string;
+  currency?: string;
+};
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
-  let body: { profile?: unknown; wardrobe?: unknown[]; request?: { budget?: number } };
+  let body: Body;
   try {
     body = await req.json();
   } catch {
     return new Response('Invalid JSON', { status: 400 });
   }
-  if (!body.request || !Array.isArray(body.wardrobe)) return new Response('Missing fields', { status: 400 });
+  const emptySlots = (body.emptySlots ?? []).filter((s) => SLOTS.includes(s));
+  if (!body.request || !Array.isArray(body.wardrobe) || emptySlots.length === 0) {
+    return new Response('Missing fields', { status: 400 });
+  }
+
+  const languageName = LANGUAGE_NAMES[body.language ?? 'en'] ?? 'English';
+  const city = (body.city ?? '').trim().slice(0, 120) || DEFAULT_CITY;
+  const currency = body.currency === 'EUR' ? 'EUR' : 'USD';
+  const source = ['wardrobe', 'shop', 'mix'].includes(body.request.source ?? '') ? body.request.source : 'mix';
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     {
       role: 'user',
       content: [
-        `Mon profil : ${JSON.stringify(body.profile ?? {})}`,
-        `Ma penderie : ${JSON.stringify(body.wardrobe)}`,
-        `Ma demande : ${JSON.stringify(body.request)}`,
-        'Compose ma tenue.',
+        `Source: ${source}. Budget for everything I buy: ${body.request.budget ?? 0} ${currency}.`,
+        `My shopping city: ${city}. Look for stores there first.`,
+        `My profile: ${JSON.stringify(body.profile ?? {})}`,
+        `Pieces already on the mannequin: ${JSON.stringify(body.pinned ?? {})}`,
+        `Empty spots to complete: ${emptySlots.join(', ')}`,
+        `My wardrobe: ${JSON.stringify(body.wardrobe)}`,
+        `My request: ${JSON.stringify(body.request)}`,
+        `Complete my look. Write the title, the explanation, the names and every "why" in ${languageName}.`,
       ].join('\n\n'),
     },
   ];
+
+  const tools: Anthropic.Beta.BetaToolUnion[] = [PROPOSE_LOOK];
+  if (source !== 'wardrobe') {
+    tools.unshift({
+      type: 'web_search_20260318',
+      name: 'web_search',
+      max_uses: 10,
+      ...(city === DEFAULT_CITY
+        ? { user_location: { type: 'approximate' as const, city: 'New York', region: 'New York', country: 'US', timezone: 'America/New_York' } }
+        : {}),
+    });
+  }
 
   try {
     let containerId: string | undefined;
@@ -84,26 +147,24 @@ Deno.serve(async (req) => {
         fallbacks: 'default',
         output_config: { effort: 'medium' },
         system: SYSTEM,
-        tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }, PROPOSE_OUTFIT],
+        tools,
         messages,
         ...(containerId ? { container: containerId } : {}),
       });
       if (response.container?.id) containerId = response.container.id;
 
-      const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'propose_outfit');
+      const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'propose_look');
       if (call && call.type === 'tool_use') {
         return new Response(JSON.stringify(call.input), { headers: { 'Content-Type': 'application/json' } });
       }
       if (response.stop_reason === 'refusal') return new Response('Refused', { status: 422 });
-      if (response.stop_reason !== 'pause_turn') {
-        // Le modèle a répondu sans appeler l'outil : on le lui rappelle une fois.
-        messages.push({ role: 'assistant', content: response.content });
-        messages.push({ role: 'user', content: 'Appelle maintenant propose_outfit avec la tenue.' });
-        continue;
-      }
       messages.push({ role: 'assistant', content: response.content });
+      if (response.stop_reason !== 'pause_turn') {
+        // The model answered without calling the tool: remind it.
+        messages.push({ role: 'user', content: 'Now call propose_look with the ideas.' });
+      }
     }
-    return new Response('No outfit', { status: 502 });
+    return new Response('No look', { status: 502 });
   } catch (error) {
     if (error instanceof Anthropic.RateLimitError) return new Response('Rate limited', { status: 429 });
     if (error instanceof Anthropic.APIError) return new Response(`Upstream error ${error.status}`, { status: 502 });

@@ -2,14 +2,13 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 export type Profile = {
   firstName: string;
-  silhouette: string; // Femme, Homme, Neutre
+  silhouette: string; // a SILHOUETTES key
   heightCm: string;
   topSize: string;
   bottomSize: string;
   shoeSize: string;
   morphology: string;
   styles: string[];
-  city: string;
   notes: string;
 };
 
@@ -22,13 +21,12 @@ export const EMPTY_PROFILE: Profile = {
   shoeSize: '',
   morphology: '',
   styles: [],
-  city: '',
   notes: '',
 };
 
-export const SILHOUETTES = ['Femme', 'Homme', 'Neutre'] as const;
-export const MORPHOLOGIES = ['Triangle', 'Triangle inversé', 'Rectangle', 'Sablier', 'Ovale', 'Je ne sais pas'] as const;
-export const STYLES = ['Classique', 'Minimaliste', 'Chic', 'Casual', 'Bohème', 'Streetwear', 'Rock', 'Sportswear'] as const;
+export const SILHOUETTES = ['women', 'men', 'neutral'] as const;
+export const MORPHOLOGIES = ['pear', 'invertedTriangle', 'rectangle', 'hourglass', 'oval', 'unsure'] as const;
+export const STYLES = ['classic', 'minimalist', 'chic', 'casual', 'boho', 'streetwear', 'rock', 'sportswear'] as const;
 
 export async function getProfile(db: SQLiteDatabase): Promise<Profile> {
   const row = await db.getFirstAsync<{ data: string }>('SELECT data FROM profile WHERE id = 1');

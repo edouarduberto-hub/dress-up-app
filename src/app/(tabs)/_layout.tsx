@@ -1,7 +1,9 @@
 import { Tabs } from 'expo-router/tabs';
+import { useSettings } from '@/lib/settings';
 import { colors } from '@/theme';
 
 export default function TabsLayout() {
+  const { t } = useSettings();
   return (
     <Tabs
       screenOptions={{
@@ -15,9 +17,10 @@ export default function TabsLayout() {
         tabBarLabelStyle: { fontSize: 14, fontWeight: '500' },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Accueil' }} />
-      <Tabs.Screen name="penderie" options={{ title: 'Penderie' }} />
-      <Tabs.Screen name="tenues" options={{ title: 'Tenues' }} />
+      <Tabs.Screen name="index" options={{ title: t.tabs.home }} />
+      <Tabs.Screen name="penderie" options={{ title: t.tabs.wardrobe }} />
+      <Tabs.Screen name="tenues" options={{ title: t.tabs.outfits }} />
+      <Tabs.Screen name="reglages" options={{ title: t.tabs.settings }} />
     </Tabs>
   );
 }

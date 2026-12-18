@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { File, Paths } from 'expo-file-system';
+import { fromLegacy } from './tags';
 
 export type Garment = {
   id: string;
@@ -15,7 +16,7 @@ export type Garment = {
 
 type GarmentRow = Omit<Garment, 'seasons' | 'occasions'> & { seasons: string; occasions: string };
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 export async function migrate(db: SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -49,7 +50,44 @@ export async function migrate(db: SQLiteDatabase) {
       );
     `);
   }
+  if (version < 3) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        data TEXT NOT NULL
+      );
+    `);
+    await migrateTagsToKeys(db);
+  }
   await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+/** Version 3: tags were stored as French words; they become language-neutral keys. */
+async function migrateTagsToKeys(db: SQLiteDatabase) {
+  const garments = await db.getAllAsync<GarmentRow>('SELECT * FROM garments');
+  for (const g of garments) {
+    await db.runAsync('UPDATE garments SET category = ?, color = ?, seasons = ?, occasions = ? WHERE id = ?', [
+      fromLegacy(g.category),
+      fromLegacy(g.color),
+      JSON.stringify((JSON.parse(g.seasons) as string[]).map(fromLegacy)),
+      JSON.stringify((JSON.parse(g.occasions) as string[]).map(fromLegacy)),
+      g.id,
+    ]);
+  }
+  const profile = await db.getFirstAsync<{ data: string }>('SELECT data FROM profile WHERE id = 1');
+  if (profile) {
+    const p = JSON.parse(profile.data);
+    if (p.silhouette) p.silhouette = fromLegacy(p.silhouette);
+    if (p.morphology) p.morphology = fromLegacy(p.morphology);
+    if (Array.isArray(p.styles)) p.styles = p.styles.map(fromLegacy);
+    await db.runAsync('UPDATE profile SET data = ? WHERE id = 1', [JSON.stringify(p)]);
+  }
+  const outfits = await db.getAllAsync<{ id: string; data: string }>('SELECT id, data FROM outfits');
+  for (const o of outfits) {
+    const data = JSON.parse(o.data);
+    if (data.request?.event) data.request.event = fromLegacy(data.request.event);
+    await db.runAsync('UPDATE outfits SET data = ? WHERE id = ?', [JSON.stringify(data), o.id]);
+  }
 }
 
 function fromRow(r: GarmentRow): Garment {

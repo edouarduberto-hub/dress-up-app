@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -6,129 +6,318 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
+import { Mannequin, type SlotView } from '@/components/Mannequin';
+import { PiecePicker } from '@/components/PiecePicker';
 import { TagGroup } from '@/components/TagGroup';
-import { composeLocally, deleteOutfit, listOutfits, saveOutfit, type Outfit, type OutfitRequest } from '@/lib/outfits';
+import {
+  deleteLook,
+  isBottomCovered,
+  listLooks,
+  proposeLocally,
+  saveLook,
+  stampLook,
+  shopTotal,
+  SLOT_CATEGORIES,
+  SLOTS,
+  SOURCES,
+  withLegacyPieces,
+  type Idea,
+  type Look,
+  type LookRequest,
+  type Proposal,
+  type ShopIdea,
+  type Slot,
+  type Source,
+} from '@/lib/outfits';
 import { getProfile, isProfileComplete, type Profile } from '@/lib/profile';
-import { suggestOutfit } from '@/lib/stylist';
+import { useSettings } from '@/lib/settings';
+import { completeLook } from '@/lib/stylist';
 import { aiEnabled } from '@/lib/supabase';
-import { listGarments, newId, photoUri, type Garment } from '@/lib/wardrobe';
+import { EVENTS } from '@/lib/tags';
+import { listGarments, photoUri, type Garment } from '@/lib/wardrobe';
 import { colors, radius, spacing, type } from '@/theme';
 
-const EVENTS = ['Soirée', 'Bureau', 'Entretien', 'Mariage', 'Rendez-vous', 'Week-end', 'Sport'] as const;
+type Picks = Partial<Record<Slot, Idea>>;
 
-export default function Outfits() {
+export default function Looks() {
   const db = useSQLiteContext();
+  const { t, label, settings, currencySymbol, money } = useSettings();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [garments, setGarments] = useState<Garment[]>([]);
-  const [saved, setSaved] = useState<Outfit[]>([]);
+  const [saved, setSaved] = useState<Look[]>([]);
 
-  const [event, setEvent] = useState<string>('Soirée');
+  const [event, setEvent] = useState<string>('evening');
   const [details, setDetails] = useState('');
   const [when, setWhen] = useState('');
   const [budget, setBudget] = useState('');
+  const [source, setSource] = useState<Source>('mix');
 
-  const [outfit, setOutfit] = useState<Outfit | null>(null);
+  const [pinned, setPinned] = useState<Partial<Record<Slot, string>>>({});
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [choice, setChoice] = useState<Partial<Record<Slot, number>>>({});
+  const [pickerSlot, setPickerSlot] = useState<Slot | null>(null);
+  const [viewing, setViewing] = useState<Look | null>(null);
   const [loading, setLoading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     getProfile(db).then(setProfile);
     listGarments(db).then(setGarments);
-    listOutfits(db).then(setSaved);
+    listLooks(db).then(setSaved);
   }, [db]);
 
   useFocusEffect(reload);
 
-  async function compose() {
-    if (!profile) return;
-    const request: OutfitRequest = { event, details: details.trim(), when: when.trim(), budget: Number(budget.replace(',', '.')) || 0 };
+  const byId = useMemo(() => new Map(garments.map((g) => [g.id, g])), [garments]);
+  const budgetValue = Number(budget.replace(',', '.')) || 0;
+  const needsBudget = source !== 'wardrobe' && budgetValue <= 0;
+
+  // The look as it stands: pieces placed by hand, then the ideas chosen for the other spots.
+  const picks: Picks = {};
+  for (const slot of SLOTS) {
+    const id = pinned[slot];
+    const idea = proposal?.ideas[slot]?.[choice[slot] ?? -1];
+    if (id) picks[slot] = { kind: 'wardrobe', garmentId: id };
+    else if (idea) picks[slot] = idea;
+  }
+  if (isBottomCovered(picks.top, byId)) delete picks.bottom;
+  const spent = shopTotal(picks);
+
+  const pinnedDress = Boolean(pinned.top && byId.get(pinned.top)?.category === 'dresses');
+  const emptySlots = SLOTS.filter((s) => !pinned[s] && !(s === 'bottom' && pinnedDress));
+
+  function slotViews(look: Picks, editable: boolean): Record<Slot, SlotView> {
+    const views = {} as Record<Slot, SlotView>;
+    for (const slot of SLOTS) {
+      const slotLabel = t.look.slots[slot];
+      const idea = look[slot];
+      if (slot === 'bottom' && isBottomCovered(look.top, byId)) {
+        views[slot] = { label: slotLabel, caption: t.look.coveredByDress, state: 'covered' };
+      } else if (idea?.kind === 'wardrobe') {
+        const g = byId.get(idea.garmentId);
+        views[slot] = {
+          label: slotLabel,
+          photo: g && photoUri(g.photo),
+          caption: g?.name ?? '',
+          state: pinned[slot] && editable ? 'pinned' : 'suggested',
+        };
+      } else if (idea?.kind === 'shop') {
+        views[slot] = { label: slotLabel, badge: money(idea.item.price), caption: idea.item.name, state: 'suggested' };
+      } else {
+        const noIdea = editable && proposal && !proposal.ideas[slot]?.length;
+        views[slot] = { label: slotLabel, caption: noIdea ? t.look.noIdeas : editable ? t.look.tapToAdd : '—', state: 'empty' };
+      }
+    }
+    return views;
+  }
+
+  /** First idea of each spot that still fits in the budget. */
+  function firstChoices(p: Proposal, max: number) {
+    const next: Partial<Record<Slot, number>> = {};
+    let total = 0;
+    for (const slot of SLOTS) {
+      const ideas = p.ideas[slot] ?? [];
+      const index = ideas.findIndex((i) => i.kind === 'wardrobe' || total + i.item.price <= max);
+      if (index < 0) continue;
+      next[slot] = index;
+      const idea = ideas[index];
+      if (idea.kind === 'shop') total += idea.item.price;
+    }
+    return next;
+  }
+
+  async function complete() {
+    if (!profile || emptySlots.length === 0 || needsBudget) return;
+    const request: LookRequest = { event, details: details.trim(), when: when.trim(), budget: budgetValue, source };
     setLoading(true);
     setNote(null);
-    const ai = await suggestOutfit(profile, garments, request);
-    const result = ai ? { ...ai, request } : composeLocally(garments, request);
-    if (!ai) {
-      setNote(aiEnabled
-        ? 'Le styliste IA n’a pas répondu : voici une tenue composée depuis ta penderie.'
-        : 'Tenue composée depuis ta penderie. Les suggestions d’achat arrivent quand l’IA sera branchée.');
-    }
-    setOutfit({ ...result, id: newId(), createdAt: Date.now() });
+    const ai = await completeLook(profile, garments, request, pinned, emptySlots, settings);
+    const result = ai ?? proposeLocally(garments, request, pinned, emptySlots, t);
+    if (!ai && source !== 'wardrobe') setNote(aiEnabled ? t.look.aiFailed : t.look.noAiShop);
+    setProposal(result);
+    setChoice(firstChoices(result, source === 'wardrobe' ? 0 : budgetValue));
     setLoading(false);
   }
 
+  function pick(garment: Garment | null) {
+    if (!pickerSlot) return;
+    setPinned((prev) => {
+      const next = { ...prev };
+      if (garment) next[pickerSlot] = garment.id;
+      else delete next[pickerSlot];
+      if (garment?.category === 'dresses') delete next.bottom;
+      return next;
+    });
+    setPickerSlot(null);
+  }
+
+  function reset() {
+    setPinned({});
+    setProposal(null);
+    setChoice({});
+    setNote(null);
+  }
+
   async function keep() {
-    if (!outfit) return;
-    await saveOutfit(db, outfit);
-    setOutfit(null);
+    if (!proposal) return;
+    const look = stampLook({
+      title: proposal.title,
+      request: { event, details: details.trim(), when: when.trim(), budget: budgetValue, source },
+      picks,
+      explanation: proposal.explanation,
+    });
+    await saveLook(db, look);
+    reset();
     reload();
   }
 
-  const confirmDelete = (o: Outfit) =>
-    Alert.alert('Supprimer cette tenue ?', o.title, [
-      { text: 'Annuler', style: 'cancel' },
-      { text: 'Supprimer', style: 'destructive', onPress: () => deleteOutfit(db, o.id).then(reload) },
+  const confirmDelete = (l: Look) =>
+    Alert.alert(t.outfits.deleteTitle, l.title, [
+      { text: t.outfits.cancel, style: 'cancel' },
+      { text: t.outfits.delete, style: 'destructive', onPress: () => deleteLook(db, l.id).then(reload) },
     ]);
 
-  const byId = new Map(garments.map((g) => [g.id, g]));
+  const pickerPieces = pickerSlot
+    ? garments.filter(
+        (g) =>
+          SLOT_CATEGORIES[pickerSlot].includes(g.category) &&
+          !Object.entries(pinned).some(([s, id]) => s !== pickerSlot && id === g.id),
+      )
+    : [];
+
+  if (viewing) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={{ gap: 6 }}>
+            <Text style={type.eyebrow}>{[label('event', viewing.request.event), viewing.request.when].filter(Boolean).join(' · ')}</Text>
+            <Text style={styles.resultTitle}>{viewing.title}</Text>
+          </View>
+          <Mannequin slots={slotViews(viewing.picks, false)} />
+          {renderShoppingList(viewing.picks)}
+          <View style={styles.whyBox}>
+            <Text style={type.eyebrow}>{t.outfits.why}</Text>
+            <Text style={styles.whyText}>{viewing.explanation}</Text>
+          </View>
+          <Button label={t.outfits.close} variant="outline" onPress={() => setViewing(null)} />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={type.title}>Tes tenues</Text>
+        <Text style={type.title}>{t.look.title}</Text>
 
         {profile && !isProfileComplete(profile) && (
           <Pressable style={styles.notice} onPress={() => router.push('/profil')} accessibilityRole="button">
-            <Text style={styles.noticeTitle}>Complète ton profil</Text>
-            <Text style={styles.noticeText}>Tes tailles et ta morphologie m’aident à choisir des pièces qui te vont.</Text>
+            <Text style={styles.noticeTitle}>{t.outfits.completeTitle}</Text>
+            <Text style={styles.noticeText}>{t.outfits.completeText}</Text>
           </Pressable>
         )}
 
-        {!outfit && (
-          <View style={styles.form}>
-            <TagGroup title="L’occasion" options={EVENTS} isSelected={(v) => v === event} onPress={setEvent} />
-            <Field label="Précisions" value={details} onChangeText={setDetails} placeholder="Ex. dîner d’affaires dans un restaurant chic" />
-            <View style={styles.row}>
-              <Field label="Quand" value={when} onChangeText={setWhen} placeholder="Samedi 20 h" />
-              <Field label="Budget (€)" value={budget} onChangeText={setBudget} keyboardType="decimal-pad" placeholder="0 = rien à acheter" />
+        <TagGroup title={t.outfits.occasion} labelOf={(v) => label('event', v)} options={EVENTS} isSelected={(v) => v === event} onPress={setEvent} />
+        <Field label={t.outfits.details} value={details} onChangeText={setDetails} placeholder={t.outfits.detailsPlaceholder} />
+        <TagGroup
+          title={t.look.source}
+          options={SOURCES}
+          labelOf={(v) => t.look.sources[v as Source]}
+          isSelected={(v) => v === source}
+          onPress={(v) => setSource(v as Source)}
+        />
+        <View style={styles.row}>
+          <Field label={t.outfits.when} value={when} onChangeText={setWhen} placeholder={t.outfits.whenPlaceholder} />
+          {source !== 'wardrobe' && (
+            <Field label={t.outfits.budget(currencySymbol)} value={budget} onChangeText={setBudget} keyboardType="decimal-pad" placeholder="200" />
+          )}
+        </View>
+
+        <Text style={styles.muted}>{t.look.hint}</Text>
+        <Mannequin slots={slotViews(picks, true)} onPress={setPickerSlot} />
+
+        {source !== 'wardrobe' && budgetValue > 0 && proposal && (
+          <View style={{ gap: 6 }}>
+            <View style={styles.between}>
+              <Text style={styles.muted}>{t.look.totalToBuy}</Text>
+              <Text style={styles.strong}>{money(spent)} / {money(budgetValue)}</Text>
             </View>
-            {loading ? (
-              <View style={styles.loading}>
-                <ActivityIndicator color={colors.goldText} />
-                <Text style={styles.muted}>Je compose ta tenue{aiEnabled ? ' et je cherche les pièces en boutique, cela peut prendre une minute' : ''}…</Text>
-              </View>
-            ) : (
-              <Button label="Composer ma tenue" onPress={compose} />
-            )}
+            <View style={styles.bar}>
+              <View style={[styles.barFill, { width: `${Math.min(100, (spent / budgetValue) * 100)}%` }]} />
+            </View>
           </View>
         )}
 
-        {outfit && (
-          <OutfitCard
-            outfit={outfit}
-            byId={byId}
-            note={note}
-            onAgain={compose}
-            onKeep={keep}
-            onClose={() => setOutfit(null)}
-            loading={loading}
-          />
+        {proposal &&
+          emptySlots
+            .filter((s) => !(s === 'bottom' && isBottomCovered(picks.top, byId)) && proposal.ideas[s]?.length)
+            .map((slot) => {
+              const others = spent - (picks[slot]?.kind === 'shop' ? (picks[slot] as { item: ShopIdea }).item.price : 0);
+              return (
+                <View key={slot} style={{ gap: spacing.sm }}>
+                  <Text style={type.eyebrow}>{t.look.ideas} · {t.look.slots[slot]}</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                    {proposal.ideas[slot]!.map((idea, index) => (
+                      <View key={index}>
+                        {renderIdea(
+                          idea,
+                          choice[slot] === index,
+                          idea.kind === 'shop' && others + idea.item.price > budgetValue,
+                          () => setChoice((c) => ({ ...c, [slot]: index })),
+                        )}
+                      </View>
+                    ))}
+                  </ScrollView>
+                </View>
+              );
+            })}
+
+        {proposal && (
+          <View style={styles.whyBox}>
+            <Text style={type.eyebrow}>{t.outfits.why}</Text>
+            <Text style={styles.whyText}>{proposal.explanation}</Text>
+            {note && <Text style={styles.muted}>{note}</Text>}
+          </View>
+        )}
+
+        {needsBudget && <Text style={styles.muted}>{t.look.budgetRequired}</Text>}
+        {emptySlots.length === 0 && <Text style={styles.muted}>{t.look.nothingToComplete}</Text>}
+
+        {loading ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={colors.goldText} />
+            <Text style={styles.muted}>{t.look.completing}{aiEnabled && source !== 'wardrobe' ? t.look.completingAi : ''}…</Text>
+          </View>
+        ) : proposal ? (
+          <View style={{ gap: spacing.sm }}>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}><Button label={t.look.again} variant="outline" onPress={complete} /></View>
+              <View style={{ flex: 1 }}><Button label={t.look.keep} onPress={keep} /></View>
+            </View>
+            <Pressable onPress={reset} accessibilityRole="button" style={styles.link}>
+              <Text style={styles.muted}>{t.look.reset}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Button label={t.look.complete} onPress={complete} disabled={needsBudget || emptySlots.length === 0} />
         )}
 
         {saved.length > 0 && (
           <View style={{ gap: spacing.sm }}>
-            <Text style={type.eyebrow}>Tenues gardées</Text>
-            {saved.map((o) => (
+            <Text style={type.eyebrow}>{t.look.saved}</Text>
+            {saved.map((l) => (
               <Pressable
-                key={o.id}
+                key={l.id}
                 style={styles.savedRow}
-                onPress={() => setOutfit(o)}
-                onLongPress={() => confirmDelete(o)}
+                onPress={() => setViewing(withLegacyPieces(l, byId))}
+                onLongPress={() => confirmDelete(l)}
                 accessibilityRole="button"
-                accessibilityHint="Appui long pour supprimer"
+                accessibilityHint={t.outfits.deleteHint}
               >
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.savedTitle} numberOfLines={1}>{o.title}</Text>
+                  <Text style={styles.savedTitle} numberOfLines={1}>{l.title}</Text>
                   <Text style={styles.muted}>
-                    {o.request.when || new Date(o.createdAt).toLocaleDateString('fr-FR')} · {o.garmentIds.length + o.purchases.length} pièces
+                    {l.request.when || new Date(l.createdAt).toLocaleDateString(t.locale)} · {label('event', l.request.event)}
                   </Text>
                 </View>
                 <Text style={styles.chevron}>›</Text>
@@ -137,104 +326,99 @@ export default function Outfits() {
           </View>
         )}
       </ScrollView>
+
+      <PiecePicker
+        title={pickerSlot && t.look.pickTitle(t.look.slots[pickerSlot])}
+        pieces={pickerPieces}
+        selectedId={pickerSlot ? pinned[pickerSlot] : undefined}
+        emptyText={t.look.pickEmpty}
+        noneLabel={t.look.pickNone}
+        closeLabel={t.outfits.close}
+        onPick={pick}
+        onClose={() => setPickerSlot(null)}
+      />
     </SafeAreaView>
   );
+
+  // Render helpers (plain functions, not components, so cards keep their images between renders).
+  function renderIdea(idea: Idea, selected: boolean, overBudget: boolean, onPress: () => void) {
+    if (idea.kind === 'wardrobe') {
+      const g = byId.get(idea.garmentId);
+      return (
+        <Pressable style={[styles.idea, { width: 130 }, selected && styles.ideaSelected]} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected }}>
+          {g && <Image source={{ uri: photoUri(g.photo) }} style={styles.ideaPhoto} contentFit="cover" />}
+          <Text style={styles.ideaName} numberOfLines={2}>{g?.name}</Text>
+          <Text style={styles.ideaMeta}>{t.look.fromWardrobe}</Text>
+        </Pressable>
+      );
+    }
+    const { item } = idea;
+    return (
+      <Pressable
+        style={[styles.idea, { width: 230 }, selected && styles.ideaSelected, overBudget && { opacity: 0.5 }]}
+        onPress={onPress}
+        disabled={overBudget}
+        accessibilityRole="button"
+        accessibilityState={{ selected, disabled: overBudget }}
+      >
+        <View style={styles.between}>
+          <Text style={[styles.ideaName, { flex: 1 }]} numberOfLines={2}>{item.name}</Text>
+          <Text style={styles.strong}>{money(item.price)}</Text>
+        </View>
+        <Text style={styles.ideaMeta} numberOfLines={2}>{[item.store, item.address].filter(Boolean).join(' · ')}</Text>
+        <Text style={styles.ideaWhy} numberOfLines={3}>{item.why}</Text>
+        {overBudget && <Text style={styles.ideaMeta}>{t.look.overBudget}</Text>}
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}><SmallButton label={t.outfits.view} onPress={() => Linking.openURL(item.url)} /></View>
+          <View style={{ flex: 1 }}><SmallButton label={t.outfits.bought} outline onPress={() => bought(item)} /></View>
+        </View>
+      </Pressable>
+    );
+  }
+
+  function renderShoppingList(look: Picks) {
+    const items = SLOTS.map((s) => look[s]).filter((i): i is Extract<Idea, { kind: 'shop' }> => i?.kind === 'shop');
+    if (!items.length) return null;
+    return (
+      <View style={{ gap: spacing.sm }}>
+        <Text style={type.eyebrow}>{t.look.shopping} · {money(shopTotal(look))}</Text>
+        {items.map(({ item }) => (
+          <View key={item.url} style={styles.buy}>
+            <View style={styles.between}>
+              <Text style={[styles.strong, { flex: 1 }]}>{item.name}</Text>
+              <Text style={styles.strong}>{money(item.price)}</Text>
+            </View>
+            <Text style={styles.muted}>{[item.store, item.address].filter(Boolean).join(' · ')}</Text>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}><SmallButton label={t.outfits.view} onPress={() => Linking.openURL(item.url)} /></View>
+              <View style={{ flex: 1 }}><SmallButton label={t.outfits.bought} outline onPress={() => bought(item)} /></View>
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
 }
 
-function OutfitCard(props: {
-  outfit: Outfit;
-  byId: Map<string, Garment>;
-  note: string | null;
-  loading: boolean;
-  onAgain: () => void;
-  onKeep: () => void;
-  onClose: () => void;
-}) {
-  const { outfit, byId } = props;
-  const pieces = outfit.garmentIds.map((id) => byId.get(id)).filter((g): g is Garment => Boolean(g));
-  const spent = outfit.purchases.reduce((sum, p) => sum + (p.price || 0), 0);
-  const budget = outfit.request.budget;
+function bought(item: ShopIdea) {
+  router.push({ pathname: '/ajouter', params: { name: item.name, category: item.category } });
+}
 
+function SmallButton({ label, onPress, outline = false }: { label: string; onPress: () => void; outline?: boolean }) {
   return (
-    <View style={styles.result}>
-      <View style={{ gap: 6 }}>
-        <Text style={type.eyebrow}>{[outfit.request.event, outfit.request.when].filter(Boolean).join(' · ')}</Text>
-        <Text style={styles.resultTitle}>{outfit.title}</Text>
-      </View>
-
-      {budget > 0 && (
-        <View style={{ gap: 6 }}>
-          <View style={styles.between}>
-            <Text style={styles.muted}>Budget utilisé</Text>
-            <Text style={styles.strong}>{spent.toFixed(0)} / {budget.toFixed(0)} €</Text>
-          </View>
-          <View style={styles.bar}>
-            <View style={[styles.barFill, { width: `${Math.min(100, (spent / budget) * 100)}%` }]} />
-          </View>
-        </View>
-      )}
-
-      {pieces.length > 0 && (
-        <View style={{ gap: spacing.sm }}>
-          <Text style={type.eyebrow}>Dans ta penderie</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-            {pieces.map((g) => (
-              <View key={g.id} style={styles.piece}>
-                <Image source={{ uri: photoUri(g.photo) }} style={styles.piecePhoto} contentFit="cover" />
-                <Text style={styles.pieceName} numberOfLines={2}>{g.name}</Text>
-              </View>
-            ))}
-          </ScrollView>
-        </View>
-      )}
-
-      {outfit.purchases.length > 0 && (
-        <View style={{ gap: spacing.sm }}>
-          <Text style={type.eyebrow}>À compléter</Text>
-          {outfit.purchases.map((p) => (
-            <View key={p.url} style={styles.buy}>
-              <View style={styles.between}>
-                <Text style={[styles.strong, { flex: 1 }]}>{p.name}</Text>
-                <Text style={styles.strong}>{p.price ? `${p.price.toFixed(0)} €` : ''}</Text>
-              </View>
-              <Text style={styles.muted}>{p.store}</Text>
-              <Text style={styles.why}>{p.why}</Text>
-              <View style={styles.row}>
-                <View style={{ flex: 1 }}><Button label="Voir" onPress={() => Linking.openURL(p.url)} /></View>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    label="Je l’ai acheté"
-                    variant="outline"
-                    onPress={() => router.push({ pathname: '/ajouter', params: { name: p.name, category: p.category } })}
-                  />
-                </View>
-              </View>
-            </View>
-          ))}
-        </View>
-      )}
-
-      <View style={styles.why_box}>
-        <Text style={type.eyebrow}>Pourquoi cette tenue</Text>
-        <Text style={styles.whyText}>{outfit.explanation}</Text>
-        {props.note && <Text style={styles.muted}>{props.note}</Text>}
-      </View>
-
-      <View style={styles.row}>
-        <View style={{ flex: 1 }}><Button label={props.loading ? '…' : 'Autre idée'} variant="outline" onPress={props.onAgain} disabled={props.loading} /></View>
-        <View style={{ flex: 1 }}><Button label="Je la garde" onPress={props.onKeep} disabled={props.loading} /></View>
-      </View>
-      <Pressable onPress={props.onClose} accessibilityRole="button" style={styles.close}>
-        <Text style={styles.muted}>Fermer</Text>
-      </Pressable>
-    </View>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.small, outline ? styles.smallOutline : styles.smallFill, pressed && { opacity: 0.6 }]}
+    >
+      <Text style={[styles.smallText, { color: outline ? colors.ink : colors.ivory }]}>{label}</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.ivory },
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 48 },
-  form: { gap: spacing.lg },
   row: { flexDirection: 'row', gap: spacing.sm },
   between: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
   loading: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', minHeight: 52 },
@@ -243,19 +427,24 @@ const styles = StyleSheet.create({
   notice: { backgroundColor: colors.linen, borderRadius: 18, padding: spacing.md, gap: 4 },
   noticeTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },
   noticeText: { fontSize: 13, color: colors.muted, lineHeight: 18 },
-  result: { gap: spacing.lg },
   resultTitle: { fontSize: 28, color: colors.ink, lineHeight: 32 },
   bar: { height: 6, borderRadius: 3, backgroundColor: colors.linen },
   barFill: { height: 6, borderRadius: 3, backgroundColor: colors.gold },
-  piece: { width: 110, backgroundColor: colors.white, borderRadius: 16, padding: 8, gap: 6 },
-  piecePhoto: { width: '100%', aspectRatio: 1, borderRadius: 10, backgroundColor: colors.linen },
-  pieceName: { fontSize: 12, fontWeight: '600', color: colors.ink },
+  idea: { backgroundColor: colors.white, borderRadius: 16, padding: 10, gap: 6, borderWidth: 1.5, borderColor: 'transparent' },
+  ideaSelected: { borderColor: colors.ink },
+  ideaPhoto: { width: '100%', aspectRatio: 1, borderRadius: 10, backgroundColor: colors.linen },
+  ideaName: { fontSize: 13, fontWeight: '600', color: colors.ink },
+  ideaMeta: { fontSize: 12, color: colors.goldText },
+  ideaWhy: { fontSize: 12, color: colors.muted, lineHeight: 16 },
   buy: { backgroundColor: colors.white, borderRadius: radius.card, padding: spacing.md, gap: 6 },
-  why: { fontSize: 13, color: colors.ink, lineHeight: 18, marginBottom: 6 },
-  why_box: { backgroundColor: colors.linen, borderRadius: 18, padding: spacing.md, gap: 6 },
+  whyBox: { backgroundColor: colors.linen, borderRadius: 18, padding: spacing.md, gap: 6 },
   whyText: { fontSize: 14, color: '#3A4150', lineHeight: 20 },
-  close: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
+  link: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
   savedRow: { backgroundColor: colors.white, borderRadius: radius.card, paddingVertical: 14, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },
   chevron: { fontSize: 24, color: colors.ink },
+  small: { minHeight: 40, borderRadius: radius.chip, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  smallFill: { backgroundColor: colors.ink },
+  smallOutline: { borderWidth: 1, borderColor: colors.ink },
+  smallText: { fontSize: 13, fontWeight: '500' },
 });

@@ -7,6 +7,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { Button } from '@/components/Button';
 import { TagGroup, toggle } from '@/components/TagGroup';
 import { aiEnabled, analyzeGarment } from '@/lib/analyze';
+import { useSettings } from '@/lib/settings';
 import { CATEGORIES, COLORS, OCCASIONS, SEASONS } from '@/lib/tags';
 import { addGarment, newId, savePhoto } from '@/lib/wardrobe';
 import { colors, radius, spacing, type } from '@/theme';
@@ -21,7 +22,8 @@ const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
 
 export default function AddGarment() {
   const db = useSQLiteContext();
-  // Pré-remplissage quand on ajoute une pièce achetée depuis une tenue.
+  const { t, label, settings } = useSettings();
+  // Prefilled when adding a piece bought from an outfit.
   const params = useLocalSearchParams<{ name?: string; category?: string }>();
   const [uri, setUri] = useState<string | null>(null);
   const [name, setName] = useState(params.name ?? '');
@@ -40,7 +42,7 @@ export default function AddGarment() {
     setUri(asset.uri);
     if (!asset.base64) return;
     setAnalyzing(true);
-    const s = await analyzeGarment(asset.base64);
+    const s = await analyzeGarment(asset.base64, settings.language);
     setAnalyzing(false);
     if (!s) return;
     if (s.name) setName(s.name);
@@ -53,7 +55,7 @@ export default function AddGarment() {
   async function takePhoto() {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Appareil photo', "Autorise l'accès à l'appareil photo dans les réglages pour photographier tes vêtements.");
+      Alert.alert(t.add.cameraTitle, t.add.cameraText);
       return;
     }
     handleResult(await ImagePicker.launchCameraAsync(PICKER_OPTIONS));
@@ -75,7 +77,7 @@ export default function AddGarment() {
       router.back();
     } catch {
       setSaving(false);
-      Alert.alert('Oups', "Le vêtement n'a pas pu être enregistré. Réessaie.");
+      Alert.alert(t.add.errorTitle, t.add.errorText);
     }
   }
 
@@ -85,41 +87,41 @@ export default function AddGarment() {
         <Image source={{ uri }} style={styles.photo} contentFit="cover" />
       ) : (
         <View style={[styles.photo, styles.placeholder]}>
-          <Text style={styles.placeholderText}>Photographie ton vêtement à plat ou sur un cintre, sur un fond uni.</Text>
+          <Text style={styles.placeholderText}>{t.add.placeholder}</Text>
         </View>
       )}
 
       <View style={styles.row}>
-        <View style={{ flex: 1 }}><Button label="Prendre une photo" onPress={takePhoto} /></View>
-        <View style={{ flex: 1 }}><Button label="Galerie" variant="outline" onPress={pickPhoto} /></View>
+        <View style={{ flex: 1 }}><Button label={t.add.takePhoto} onPress={takePhoto} /></View>
+        <View style={{ flex: 1 }}><Button label={t.add.gallery} variant="outline" onPress={pickPhoto} /></View>
       </View>
 
       {analyzing && (
         <View style={styles.row}>
           <ActivityIndicator color={colors.goldText} />
-          <Text style={styles.hint}>J’analyse ton vêtement…</Text>
+          <Text style={styles.hint}>{t.add.analyzing}</Text>
         </View>
       )}
-      {uri && !aiEnabled && <Text style={styles.hint}>Classe ton vêtement ci-dessous.</Text>}
+      {uri && !aiEnabled && <Text style={styles.hint}>{t.add.classify}</Text>}
 
       <View style={styles.section}>
-        <Text style={type.eyebrow}>Nom</Text>
+        <Text style={type.eyebrow}>{t.add.name}</Text>
         <TextInput
           value={name}
           onChangeText={setName}
-          placeholder="Ex. Chemise en soie"
+          placeholder={t.add.namePlaceholder}
           placeholderTextColor={colors.muted}
           style={styles.input}
-          accessibilityLabel="Nom du vêtement"
+          accessibilityLabel={t.add.nameLabel}
         />
       </View>
 
-      <TagGroup title="Type" options={CATEGORIES} isSelected={(v) => v === category} onPress={setCategory} />
-      <TagGroup title="Couleur" options={COLORS} isSelected={(v) => v === color} onPress={setColor} />
-      <TagGroup title="Saisons" options={SEASONS} isSelected={(v) => seasons.includes(v)} onPress={(v) => setSeasons((s) => toggle(s, v))} />
-      <TagGroup title="Occasions" options={OCCASIONS} isSelected={(v) => occasions.includes(v)} onPress={(v) => setOccasions((s) => toggle(s, v))} />
+      <TagGroup title={t.add.type} labelOf={(v) => label('category', v)} options={CATEGORIES} isSelected={(v) => v === category} onPress={setCategory} />
+      <TagGroup title={t.add.color} labelOf={(v) => label('color', v)} options={COLORS} isSelected={(v) => v === color} onPress={setColor} />
+      <TagGroup title={t.add.seasons} labelOf={(v) => label('season', v)} options={SEASONS} isSelected={(v) => seasons.includes(v)} onPress={(v) => setSeasons((s) => toggle(s, v))} />
+      <TagGroup title={t.add.occasions} labelOf={(v) => label('occasion', v)} options={OCCASIONS} isSelected={(v) => occasions.includes(v)} onPress={(v) => setOccasions((s) => toggle(s, v))} />
 
-      <Button label={saving ? 'Enregistrement…' : 'Ajouter à ma penderie'} onPress={save} disabled={!canSave} />
+      <Button label={saving ? t.add.saving : t.add.save} onPress={save} disabled={!canSave} />
     </ScrollView>
   );
 }

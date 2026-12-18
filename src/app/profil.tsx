@@ -6,10 +6,12 @@ import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { TagGroup, toggle } from '@/components/TagGroup';
 import { EMPTY_PROFILE, getProfile, MORPHOLOGIES, saveProfile, SILHOUETTES, STYLES, type Profile } from '@/lib/profile';
+import { useSettings } from '@/lib/settings';
 import { colors, spacing } from '@/theme';
 
 export default function ProfileScreen() {
   const db = useSQLiteContext();
+  const { t, label } = useSettings();
   const [p, setP] = useState<Profile>(EMPTY_PROFILE);
   const [saving, setSaving] = useState(false);
 
@@ -27,34 +29,33 @@ export default function ProfileScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.intro}>Ces informations restent sur ton téléphone. Elles m’aident à choisir des coupes et des tailles qui te vont.</Text>
+      <Text style={styles.intro}>{t.profile.intro}</Text>
 
-      <Field label="Prénom" value={p.firstName} onChangeText={set('firstName')} placeholder="Ex. Edouard" />
-      <TagGroup title="Je m’habille au rayon" options={SILHOUETTES} isSelected={(v) => v === p.silhouette} onPress={set('silhouette')} />
+      <Field label={t.profile.firstName} value={p.firstName} onChangeText={set('firstName')} placeholder={t.profile.firstNamePlaceholder} />
+      <TagGroup title={t.profile.silhouette} labelOf={(v) => label('silhouette', v)} options={SILHOUETTES} isSelected={(v) => v === p.silhouette} onPress={set('silhouette')} />
 
       <View style={styles.row}>
-        <Field label="Taille (cm)" value={p.heightCm} onChangeText={set('heightCm')} keyboardType="number-pad" placeholder="178" />
-        <Field label="Pointure" value={p.shoeSize} onChangeText={set('shoeSize')} placeholder="42" />
+        <Field label={t.profile.height} value={p.heightCm} onChangeText={set('heightCm')} placeholder={t.profile.heightPlaceholder} />
+        <Field label={t.profile.shoe} value={p.shoeSize} onChangeText={set('shoeSize')} placeholder={t.profile.shoePlaceholder} />
       </View>
       <View style={styles.row}>
-        <Field label="Taille haut" value={p.topSize} onChangeText={set('topSize')} placeholder="M" autoCapitalize="characters" />
-        <Field label="Taille bas" value={p.bottomSize} onChangeText={set('bottomSize')} placeholder="40 ou W32" autoCapitalize="characters" />
+        <Field label={t.profile.top} value={p.topSize} onChangeText={set('topSize')} placeholder={t.profile.topPlaceholder} autoCapitalize="characters" />
+        <Field label={t.profile.bottom} value={p.bottomSize} onChangeText={set('bottomSize')} placeholder={t.profile.bottomPlaceholder} autoCapitalize="characters" />
       </View>
 
-      <TagGroup title="Morphologie" options={MORPHOLOGIES} isSelected={(v) => v === p.morphology} onPress={set('morphology')} />
-      <TagGroup title="Mes styles" options={STYLES} isSelected={(v) => p.styles.includes(v)} onPress={(v) => set('styles')(toggle(p.styles, v))} />
+      <TagGroup title={t.profile.morphology} labelOf={(v) => label('morphology', v)} options={MORPHOLOGIES} isSelected={(v) => v === p.morphology} onPress={set('morphology')} />
+      <TagGroup title={t.profile.styles} labelOf={(v) => label('style', v)} options={STYLES} isSelected={(v) => p.styles.includes(v)} onPress={(v) => set('styles')(toggle(p.styles, v))} />
 
-      <Field label="Ville" value={p.city} onChangeText={set('city')} placeholder="Pour trouver des magasins près de toi" />
       <Field
-        label="À savoir"
+        label={t.profile.notes}
         value={p.notes}
         onChangeText={set('notes')}
-        placeholder="Ex. je n’aime pas le jaune, je porte des talons plats"
+        placeholder={t.profile.notesPlaceholder}
         multiline
         style={{ minHeight: 88, paddingTop: 14, textAlignVertical: 'top' }}
       />
 
-      <Button label={saving ? 'Enregistrement…' : 'Enregistrer mon profil'} onPress={save} disabled={saving} />
+      <Button label={saving ? t.profile.saving : t.profile.save} onPress={save} disabled={saving} />
     </ScrollView>
   );
 }

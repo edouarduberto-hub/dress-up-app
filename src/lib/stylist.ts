@@ -1,27 +1,63 @@
-// Composition d'une tenue par l'IA, via la fonction Supabase « suggest-outfit ».
+// Ideas to complete a look, from the AI, through the Supabase function "suggest-outfit".
 import { callFunction } from './supabase';
-import { wardrobeSummary, type OutfitRequest, type PurchaseSuggestion } from './outfits';
+import {
+  SLOT_CATEGORIES,
+  SLOTS,
+  wardrobeSummary,
+  type Idea,
+  type LookRequest,
+  type Proposal,
+  type ShopIdea,
+  type Slot,
+} from './outfits';
 import type { Profile } from './profile';
+import type { Settings } from './settings';
 import type { Garment } from './wardrobe';
 
-export type StylistAnswer = {
+type StylistAnswer = {
   title: string;
-  garmentIds: string[];
-  purchases: PurchaseSuggestion[];
   explanation: string;
+  slots: { slot: Slot; wardrobeIds: string[]; shop: ShopIdea[] }[];
 };
 
-export async function suggestOutfit(profile: Profile, garments: Garment[], request: OutfitRequest) {
+export async function completeLook(
+  profile: Profile,
+  garments: Garment[],
+  request: LookRequest,
+  pinned: Partial<Record<Slot, string>>,
+  emptySlots: Slot[],
+  settings: Settings,
+): Promise<Proposal | null> {
+  // Older profiles may still hold a city: the shopping city now comes from the settings.
+  const { city: _oldCity, ...cleanProfile } = profile as Profile & { city?: string };
+  const byId = new Map(garments.map((g) => [g.id, g]));
   const answer = await callFunction<StylistAnswer>('suggest-outfit', {
-    profile,
-    wardrobe: wardrobeSummary(garments),
+    profile: cleanProfile,
+    language: settings.language,
+    city: settings.city,
+    currency: settings.currency,
     request,
+    wardrobe: wardrobeSummary(garments),
+    pinned: Object.fromEntries(Object.entries(pinned).map(([slot, id]) => [slot, wardrobeSummary([byId.get(id)!])[0]])),
+    emptySlots,
   });
-  if (!answer) return null;
-  const known = new Set(garments.map((g) => g.id));
-  return {
-    ...answer,
-    garmentIds: answer.garmentIds.filter((id) => known.has(id)),
-    purchases: answer.purchases.filter((p) => /^https:\/\//.test(p.url)),
-  };
+  if (!answer || !Array.isArray(answer.slots)) return null;
+
+  // Keep only what the request allows: known wardrobe pieces of the right type,
+  // https links, and prices within the budget.
+  const used = new Set(Object.values(pinned));
+  const ideas: Partial<Record<Slot, Idea[]>> = {};
+  for (const s of answer.slots) {
+    if (!SLOTS.includes(s.slot) || !emptySlots.includes(s.slot)) continue;
+    const fromWardrobe: Idea[] = request.source === 'shop' ? [] : (s.wardrobeIds ?? [])
+      .filter((id) => !used.has(id) && SLOT_CATEGORIES[s.slot].includes(byId.get(id)?.category ?? ''))
+      .slice(0, 3)
+      .map((id) => ({ kind: 'wardrobe', garmentId: id }));
+    const fromShop: Idea[] = request.source === 'wardrobe' ? [] : (s.shop ?? [])
+      .filter((i) => /^https:\/\//.test(i.url) && i.price > 0 && i.price <= request.budget)
+      .slice(0, 3)
+      .map((item) => ({ kind: 'shop', item }));
+    ideas[s.slot] = [...(ideas[s.slot] ?? []), ...fromWardrobe, ...fromShop];
+  }
+  return { title: answer.title, explanation: answer.explanation, ideas };
 }

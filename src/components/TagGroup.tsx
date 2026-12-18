@@ -7,15 +7,17 @@ type Props = {
   options: readonly string[];
   isSelected: (v: string) => boolean;
   onPress: (v: string) => void;
+  /** Text shown for an option; defaults to the option itself. */
+  labelOf?: (v: string) => string;
 };
 
-export function TagGroup({ title, options, isSelected, onPress }: Props) {
+export function TagGroup({ title, options, isSelected, onPress, labelOf = (v) => v }: Props) {
   return (
     <View style={styles.section}>
       <Text style={type.eyebrow}>{title}</Text>
       <View style={styles.wrap}>
         {options.map((o) => (
-          <Chip key={o} label={o} selected={isSelected(o)} onPress={() => onPress(o)} />
+          <Chip key={o} label={labelOf(o)} selected={isSelected(o)} onPress={() => onPress(o)} />
         ))}
       </View>
     </View>
