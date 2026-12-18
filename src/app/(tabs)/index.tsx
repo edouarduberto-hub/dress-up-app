@@ -23,7 +23,7 @@ export default function Home() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.top}>
           <Text style={styles.brand}>
-            <Text style={{ fontStyle: 'italic' }}>Easy</Text> Dress
+            <Text style={{ fontStyle: 'italic', color: colors.goldText }}>Easy</Text> Dress
           </Text>
           <Pressable style={styles.avatar} onPress={() => router.push('/profil')} accessibilityRole="button" accessibilityLabel="Mon profil">
             <Text style={styles.avatarText}>Profil</Text>
@@ -35,7 +35,7 @@ export default function Home() {
         </View>
 
         <Pressable style={styles.hero} onPress={() => router.navigate('/tenues')} accessibilityRole="button">
-          <Text style={[type.eyebrow, { color: '#D9CFC2' }]}>Nouvelle tenue</Text>
+          <Text style={[type.eyebrow, { color: colors.gold }]}>Nouvelle tenue</Text>
           <Text style={styles.heroTitle}>Décris ton événement, je compose ta tenue.</Text>
           <View style={styles.heroButton}>
             <Text style={styles.heroButtonText}>Créer ma tenue</Text>

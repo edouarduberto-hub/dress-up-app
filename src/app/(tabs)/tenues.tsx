@@ -92,7 +92,7 @@ export default function Outfits() {
             </View>
             {loading ? (
               <View style={styles.loading}>
-                <ActivityIndicator color={colors.mocha} />
+                <ActivityIndicator color={colors.goldText} />
                 <Text style={styles.muted}>Je compose ta tenue{aiEnabled ? ' et je cherche les pièces en boutique, cela peut prendre une minute' : ''}…</Text>
               </View>
             ) : (
@@ -246,14 +246,14 @@ const styles = StyleSheet.create({
   result: { gap: spacing.lg },
   resultTitle: { fontSize: 28, color: colors.ink, lineHeight: 32 },
   bar: { height: 6, borderRadius: 3, backgroundColor: colors.linen },
-  barFill: { height: 6, borderRadius: 3, backgroundColor: colors.mocha },
+  barFill: { height: 6, borderRadius: 3, backgroundColor: colors.gold },
   piece: { width: 110, backgroundColor: colors.white, borderRadius: 16, padding: 8, gap: 6 },
   piecePhoto: { width: '100%', aspectRatio: 1, borderRadius: 10, backgroundColor: colors.linen },
   pieceName: { fontSize: 12, fontWeight: '600', color: colors.ink },
   buy: { backgroundColor: colors.white, borderRadius: radius.card, padding: spacing.md, gap: 6 },
   why: { fontSize: 13, color: colors.ink, lineHeight: 18, marginBottom: 6 },
   why_box: { backgroundColor: colors.linen, borderRadius: 18, padding: spacing.md, gap: 6 },
-  whyText: { fontSize: 14, color: '#4A4540', lineHeight: 20 },
+  whyText: { fontSize: 14, color: '#3A4150', lineHeight: 20 },
   close: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
   savedRow: { backgroundColor: colors.white, borderRadius: radius.card, paddingVertical: 14, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },

@@ -3,11 +3,12 @@ import { Platform } from 'react-native';
 // Charte graphique Easy Dress (V1)
 export const colors = {
   ivory: '#F7F4EF', // fond
-  ink: '#1A1A1A', // texte, boutons
-  mocha: '#7A5C43', // accent
-  linen: '#E9E1D6', // cartes, fonds photo
-  muted: '#6B655E', // texte secondaire
-  line: '#E4DED5', // séparateurs
+  ink: '#0B131F', // bleu nuit : texte, boutons (couleur du logo)
+  gold: '#D9A66D', // or : accent décoratif (barres, détails sur bleu nuit)
+  goldText: '#7E5B30', // or foncé : accent pour du texte sur fond clair
+  linen: '#EFE4D3', // champagne : cartes, fonds photo, puces
+  muted: '#5E6573', // texte secondaire
+  line: '#E6DFD3', // séparateurs
   white: '#FFFFFF',
 };
 

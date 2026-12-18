@@ -96,7 +96,7 @@ export default function AddGarment() {
 
       {analyzing && (
         <View style={styles.row}>
-          <ActivityIndicator color={colors.mocha} />
+          <ActivityIndicator color={colors.goldText} />
           <Text style={styles.hint}>J’analyse ton vêtement…</Text>
         </View>
       )}
