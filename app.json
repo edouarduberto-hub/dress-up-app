@@ -20,6 +20,23 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Dress Up accède à tes photos pour ajouter tes vêtements à ta penderie.",
+          "cameraPermission": "Dress Up utilise l'appareil photo pour photographier tes vêtements.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "scheme": "dressup",
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }

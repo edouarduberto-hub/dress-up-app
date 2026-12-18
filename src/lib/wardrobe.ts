@@ -1,0 +1,85 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+import { File, Paths } from 'expo-file-system';
+
+export type Garment = {
+  id: string;
+  name: string;
+  category: string;
+  color: string;
+  seasons: string[];
+  occasions: string[];
+  /** Nom du fichier photo dans le dossier documents de l'app. */
+  photo: string;
+  createdAt: number;
+};
+
+type GarmentRow = Omit<Garment, 'seasons' | 'occasions'> & { seasons: string; occasions: string };
+
+const SCHEMA_VERSION = 1;
+
+export async function migrate(db: SQLiteDatabase) {
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const version = row?.user_version ?? 0;
+  if (version >= SCHEMA_VERSION) return;
+  if (version === 0) {
+    await db.execAsync(`
+      PRAGMA journal_mode = 'wal';
+      CREATE TABLE IF NOT EXISTS garments (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        color TEXT NOT NULL,
+        seasons TEXT NOT NULL,
+        occasions TEXT NOT NULL,
+        photo TEXT NOT NULL,
+        createdAt INTEGER NOT NULL
+      );
+    `);
+  }
+  await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+function fromRow(r: GarmentRow): Garment {
+  return { ...r, seasons: JSON.parse(r.seasons), occasions: JSON.parse(r.occasions) };
+}
+
+export async function listGarments(db: SQLiteDatabase, category?: string): Promise<Garment[]> {
+  const rows = category
+    ? await db.getAllAsync<GarmentRow>('SELECT * FROM garments WHERE category = ? ORDER BY createdAt DESC', [category])
+    : await db.getAllAsync<GarmentRow>('SELECT * FROM garments ORDER BY createdAt DESC');
+  return rows.map(fromRow);
+}
+
+export async function countGarments(db: SQLiteDatabase): Promise<number> {
+  const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM garments');
+  return row?.n ?? 0;
+}
+
+/** Copie la photo choisie dans l'app (le fichier temporaire du sélecteur peut disparaître). */
+export async function savePhoto(tempUri: string, id: string): Promise<string> {
+  const name = `garment-${id}.jpg`;
+  const destination = new File(Paths.document, name);
+  await new File(tempUri).copy(destination, { overwrite: true });
+  return name;
+}
+
+export function photoUri(photo: string): string {
+  return new File(Paths.document, photo).uri;
+}
+
+export async function addGarment(db: SQLiteDatabase, g: Garment) {
+  await db.runAsync(
+    'INSERT INTO garments (id, name, category, color, seasons, occasions, photo, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [g.id, g.name, g.category, g.color, JSON.stringify(g.seasons), JSON.stringify(g.occasions), g.photo, g.createdAt],
+  );
+}
+
+export async function deleteGarment(db: SQLiteDatabase, g: Garment) {
+  await db.runAsync('DELETE FROM garments WHERE id = ?', [g.id]);
+  const file = new File(Paths.document, g.photo);
+  if (file.exists) file.delete();
+}
+
+export function newId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
