@@ -79,6 +79,38 @@ Rules:
 - Tags in the wardrobe and the event are keys in English (e.g. "outerwear", "evening"); the person may use another language.
 - When you are done, call the propose_look tool.`;
 
+type ShopIdea = { url: string; image?: string };
+type LookAnswer = { slots?: { shop?: ShopIdea[] }[] };
+
+/** Reads the product photo (og:image) of a product page. Empty when it can't be found quickly. */
+async function productImage(url: string): Promise<string> {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EasyDressBot/1.0)', Accept: 'text/html' },
+      signal: AbortSignal.timeout(5000),
+      redirect: 'follow',
+    });
+    if (!res.ok) return '';
+    const html = (await res.text()).slice(0, 300_000);
+    const match =
+      html.match(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i) ??
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ??
+      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
+    if (!match) return '';
+    const image = new URL(match[1].replace(/&amp;/g, '&'), url).toString();
+    return image.startsWith('https://') ? image : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Adds the product photo to every piece to buy, all pages read in parallel. */
+async function withImages(answer: LookAnswer) {
+  const ideas = (answer.slots ?? []).flatMap((s) => s.shop ?? []);
+  await Promise.all(ideas.map(async (idea) => { idea.image = await productImage(idea.url); }));
+  return answer;
+}
+
 type Body = {
   profile?: unknown;
   wardrobe?: unknown[];
@@ -155,7 +187,8 @@ Deno.serve(async (req) => {
 
       const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'propose_look');
       if (call && call.type === 'tool_use') {
-        return new Response(JSON.stringify(call.input), { headers: { 'Content-Type': 'application/json' } });
+        const answer = await withImages(call.input as LookAnswer);
+        return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
       }
       if (response.stop_reason === 'refusal') return new Response('Refused', { status: 422 });
       messages.push({ role: 'assistant', content: response.content });

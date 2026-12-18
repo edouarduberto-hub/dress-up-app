@@ -32,6 +32,7 @@ import {
 import { getProfile, isProfileComplete, type Profile } from '@/lib/profile';
 import { useSettings } from '@/lib/settings';
 import { completeLook } from '@/lib/stylist';
+import { tryOn } from '@/lib/tryon';
 import { aiEnabled } from '@/lib/supabase';
 import { EVENTS } from '@/lib/tags';
 import { listGarments, photoUri, type Garment } from '@/lib/wardrobe';
@@ -59,6 +60,8 @@ export default function Looks() {
   const [viewing, setViewing] = useState<Look | null>(null);
   const [loading, setLoading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [render, setRender] = useState<string | null>(null);
+  const [rendering, setRendering] = useState(false);
 
   const reload = useCallback(() => {
     getProfile(db).then(setProfile);
@@ -102,7 +105,13 @@ export default function Looks() {
           state: pinned[slot] && editable ? 'pinned' : 'suggested',
         };
       } else if (idea?.kind === 'shop') {
-        views[slot] = { label: slotLabel, badge: money(idea.item.price), caption: idea.item.name, state: 'suggested' };
+        views[slot] = {
+          label: slotLabel,
+          photo: idea.item.image || undefined,
+          badge: money(idea.item.price),
+          caption: idea.item.name,
+          state: 'suggested',
+        };
       } else {
         const noIdea = editable && proposal && !proposal.ideas[slot]?.length;
         views[slot] = { label: slotLabel, caption: noIdea ? t.look.noIdeas : editable ? t.look.tapToAdd : '—', state: 'empty' };
@@ -136,6 +145,7 @@ export default function Looks() {
     if (!ai && source !== 'wardrobe') setNote(aiEnabled ? t.look.aiFailed : t.look.noAiShop);
     setProposal(result);
     setChoice(firstChoices(result, source === 'wardrobe' ? 0 : budgetValue));
+    setRender(null);
     setLoading(false);
   }
 
@@ -148,10 +158,47 @@ export default function Looks() {
       if (garment?.category === 'dresses') delete next.bottom;
       return next;
     });
+    setRender(null);
     setPickerSlot(null);
   }
 
+  function choose(slot: Slot, index: number) {
+    setChoice((c) => ({ ...c, [slot]: index }));
+    setRender(null);
+  }
+
+  /** Dresses the person's photo in the look; returns the picture's file name. */
+  async function runTryOn(look: Picks): Promise<string | null> {
+    if (!aiEnabled) {
+      Alert.alert(t.look.tryOn, t.look.tryOnNotAvailable);
+      return null;
+    }
+    if (!profile?.bodyPhoto) {
+      Alert.alert(t.look.tryOnNeedsPhotoTitle, t.look.tryOnNeedsPhotoText, [
+        { text: t.outfits.cancel, style: 'cancel' },
+        { text: t.look.addPhoto, onPress: () => router.push('/profil') },
+      ]);
+      return null;
+    }
+    setRendering(true);
+    const name = await tryOn(profile.bodyPhoto, look, byId).catch(() => null);
+    setRendering(false);
+    if (!name) Alert.alert(t.look.tryOn, t.look.tryOnFailed);
+    return name;
+  }
+
+  async function tryOnViewing() {
+    if (!viewing) return;
+    const name = await runTryOn(viewing.picks);
+    if (!name) return;
+    const updated = { ...viewing, render: name };
+    await saveLook(db, updated);
+    setViewing(updated);
+    reload();
+  }
+
   function reset() {
+    setRender(null);
     setPinned({});
     setProposal(null);
     setChoice({});
@@ -165,6 +212,7 @@ export default function Looks() {
       request: { event, details: details.trim(), when: when.trim(), budget: budgetValue, source },
       picks,
       explanation: proposal.explanation,
+      ...(render ? { render } : {}),
     });
     await saveLook(db, look);
     reset();
@@ -174,8 +222,11 @@ export default function Looks() {
   const confirmDelete = (l: Look) =>
     Alert.alert(t.outfits.deleteTitle, l.title, [
       { text: t.outfits.cancel, style: 'cancel' },
-      { text: t.outfits.delete, style: 'destructive', onPress: () => deleteLook(db, l.id).then(reload) },
+      { text: t.outfits.delete, style: 'destructive', onPress: () => deleteLook(db, l).then(reload) },
     ]);
+
+  const bodyUri = profile?.bodyPhoto ? photoUri(profile.bodyPhoto) : undefined;
+  const hasUnshown = (look: Picks) => Boolean(look.shoes || look.accessory);
 
   const pickerPieces = pickerSlot
     ? garments.filter(
@@ -193,7 +244,13 @@ export default function Looks() {
             <Text style={type.eyebrow}>{[label('event', viewing.request.event), viewing.request.when].filter(Boolean).join(' · ')}</Text>
             <Text style={styles.resultTitle}>{viewing.title}</Text>
           </View>
-          <Mannequin slots={slotViews(viewing.picks, false)} />
+          <Mannequin
+            slots={slotViews(viewing.picks, false)}
+            render={viewing.render ? photoUri(viewing.render) : undefined}
+            bodyPhoto={bodyUri}
+            overlay={tryOnOverlay(Boolean(viewing.render), tryOnViewing)}
+          />
+          {viewing.render && hasUnshown(viewing.picks) && <Text style={styles.muted}>{t.look.tryOnLimits}</Text>}
           {renderShoppingList(viewing.picks)}
           <View style={styles.whyBox}>
             <Text style={type.eyebrow}>{t.outfits.why}</Text>
@@ -234,7 +291,18 @@ export default function Looks() {
         </View>
 
         <Text style={styles.muted}>{t.look.hint}</Text>
-        <Mannequin slots={slotViews(picks, true)} onPress={setPickerSlot} />
+        <Mannequin
+          slots={slotViews(picks, true)}
+          onPress={setPickerSlot}
+          render={render ? photoUri(render) : undefined}
+          bodyPhoto={bodyUri}
+          overlay={
+            Object.keys(picks).length > 0
+              ? tryOnOverlay(Boolean(render), async () => setRender(await runTryOn(picks)))
+              : undefined
+          }
+        />
+        {render && hasUnshown(picks) && <Text style={styles.muted}>{t.look.tryOnLimits}</Text>}
 
         {source !== 'wardrobe' && budgetValue > 0 && proposal && (
           <View style={{ gap: 6 }}>
@@ -263,7 +331,7 @@ export default function Looks() {
                           idea,
                           choice[slot] === index,
                           idea.kind === 'shop' && others + idea.item.price > budgetValue,
-                          () => setChoice((c) => ({ ...c, [slot]: index })),
+                          () => choose(slot, index),
                         )}
                       </View>
                     ))}
@@ -341,6 +409,23 @@ export default function Looks() {
   );
 
   // Render helpers (plain functions, not components, so cards keep their images between renders).
+  function tryOnOverlay(hasRender: boolean, onPress: () => void) {
+    if (rendering) {
+      return (
+        <View style={styles.pill}>
+          <ActivityIndicator color={colors.ivory} />
+          <Text style={styles.pillText}>{t.look.tryOnLoading}</Text>
+        </View>
+      );
+    }
+    return (
+      <Pressable style={styles.pill} onPress={onPress} accessibilityRole="button">
+        <Text style={styles.pillText}>{hasRender ? t.look.tryOnAgain : t.look.tryOn}</Text>
+      </Pressable>
+    );
+  }
+
+
   function renderIdea(idea: Idea, selected: boolean, overBudget: boolean, onPress: () => void) {
     if (idea.kind === 'wardrobe') {
       const g = byId.get(idea.garmentId);
@@ -361,6 +446,7 @@ export default function Looks() {
         accessibilityRole="button"
         accessibilityState={{ selected, disabled: overBudget }}
       >
+        {item.image ? <Image source={{ uri: item.image }} style={styles.shopPhoto} contentFit="contain" /> : null}
         <View style={styles.between}>
           <Text style={[styles.ideaName, { flex: 1 }]} numberOfLines={2}>{item.name}</Text>
           <Text style={styles.strong}>{money(item.price)}</Text>
@@ -433,6 +519,7 @@ const styles = StyleSheet.create({
   idea: { backgroundColor: colors.white, borderRadius: 16, padding: 10, gap: 6, borderWidth: 1.5, borderColor: 'transparent' },
   ideaSelected: { borderColor: colors.ink },
   ideaPhoto: { width: '100%', aspectRatio: 1, borderRadius: 10, backgroundColor: colors.linen },
+  shopPhoto: { width: '100%', height: 150, borderRadius: 10, backgroundColor: colors.white },
   ideaName: { fontSize: 13, fontWeight: '600', color: colors.ink },
   ideaMeta: { fontSize: 12, color: colors.goldText },
   ideaWhy: { fontSize: 12, color: colors.muted, lineHeight: 16 },
@@ -443,6 +530,16 @@ const styles = StyleSheet.create({
   savedRow: { backgroundColor: colors.white, borderRadius: radius.card, paddingVertical: 14, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },
   chevron: { fontSize: 24, color: colors.ink },
+  pill: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    backgroundColor: colors.ink,
+    borderRadius: radius.chip,
+    paddingHorizontal: 16,
+    minHeight: 44,
+  },
+  pillText: { color: colors.ivory, fontSize: 13, fontWeight: '500', flexShrink: 1 },
   small: { minHeight: 40, borderRadius: radius.chip, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   smallFill: { backgroundColor: colors.ink },
   smallOutline: { borderWidth: 1, borderColor: colors.ink },

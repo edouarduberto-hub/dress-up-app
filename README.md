@@ -26,6 +26,9 @@ L'app est en anglais par défaut, avec le français au choix dans **Settings / R
   ou les deux) et ton budget, puis « Complete my look » propose jusqu'à trois idées par emplacement
   vide, avec lien, boutique et adresse. Le total des achats choisis reste dans le budget.
   « I bought it » ajoute la pièce à ta penderie.
+  « Try it on me » habille ta photo (ajoutée dans le profil) avec le look, au centre du personnage,
+  grâce à l'essayage virtuel FASHN (fonction `try-on`, haut, bas, robe et veste ; pas encore les
+  chaussures ni les accessoires). Environ 0,075 $ par pièce essayée.
 - **Settings** : langue, ville pour les achats (Manhattan par défaut) et devise (dollar par défaut).
 
 ## Analyse automatique par l'IA (optionnelle)
@@ -36,7 +39,8 @@ les pièces à acheter sur le web, d'abord dans les boutiques de la ville choisi
 
 1. Crée un projet sur supabase.com.
 2. `npx supabase functions deploy analyze-garment` puis `npx supabase functions deploy suggest-outfit`
-3. `npx supabase secrets set ANTHROPIC_API_KEY=...`
+3. `npx supabase secrets set ANTHROPIC_API_KEY=...` et, pour l'essayage, `FASHN_API_KEY=...`
+   (ou dans le tableau de bord : Edge Functions > Secrets). Déploie aussi `try-on`.
 4. Copie `.env.example` en `.env` avec l'URL et la clé « anon » du projet.
 
 ## Vérifications

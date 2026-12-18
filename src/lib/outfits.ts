@@ -1,5 +1,6 @@
 // Looks: pieces placed on the mannequin, ideas to complete the empty spots, saved looks.
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { File, Paths } from 'expo-file-system';
 import type { Garment } from './wardrobe';
 import type { Profile } from './profile';
 import { tagLabel, type Strings } from './i18n';
@@ -39,6 +40,8 @@ export type ShopIdea = {
   price: number;
   url: string;
   why: string;
+  /** Product photo read from the product page, when there is one. */
+  image?: string;
 };
 
 export type Idea = { kind: 'wardrobe'; garmentId: string } | { kind: 'shop'; item: ShopIdea };
@@ -55,6 +58,8 @@ export type Look = {
   request: LookRequest;
   picks: Partial<Record<Slot, Idea>>;
   explanation: string;
+  /** File name of the try-on picture, in the app's documents folder. */
+  render?: string;
   createdAt: number;
 };
 
@@ -106,8 +111,12 @@ export function stampLook(look: Omit<Look, 'id' | 'createdAt'>): Look {
   return { ...look, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, createdAt: Date.now() };
 }
 
-export async function deleteLook(db: SQLiteDatabase, id: string) {
-  await db.runAsync('DELETE FROM outfits WHERE id = ?', [id]);
+export async function deleteLook(db: SQLiteDatabase, look: Look) {
+  await db.runAsync('DELETE FROM outfits WHERE id = ?', [look.id]);
+  if (look.render) {
+    const file = new File(Paths.document, look.render);
+    if (file.exists) file.delete();
+  }
 }
 
 type LegacyOutfit = {

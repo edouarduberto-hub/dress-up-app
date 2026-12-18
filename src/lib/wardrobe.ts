@@ -114,6 +114,17 @@ export async function savePhoto(tempUri: string, id: string): Promise<string> {
   return name;
 }
 
+/** Keeps the full-length photo used for the try-on, replacing the previous one. */
+export async function saveBodyPhoto(tempUri: string, previous: string): Promise<string> {
+  const name = `body-${Date.now().toString(36)}.jpg`;
+  await new File(tempUri).copy(new File(Paths.document, name), { overwrite: true });
+  if (previous) {
+    const old = new File(Paths.document, previous);
+    if (old.exists) old.delete();
+  }
+  return name;
+}
+
 export function photoUri(photo: string): string {
   return new File(Paths.document, photo).uri;
 }

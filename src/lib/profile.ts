@@ -10,6 +10,8 @@ export type Profile = {
   morphology: string;
   styles: string[];
   notes: string;
+  /** File name of the full-length photo used for the try-on, in the app's documents folder. */
+  bodyPhoto: string;
 };
 
 export const EMPTY_PROFILE: Profile = {
@@ -22,6 +24,7 @@ export const EMPTY_PROFILE: Profile = {
   morphology: '',
   styles: [],
   notes: '',
+  bodyPhoto: '',
 };
 
 export const SILHOUETTES = ['women', 'men', 'neutral'] as const;
