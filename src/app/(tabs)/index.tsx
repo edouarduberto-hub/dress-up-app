@@ -21,7 +21,12 @@ export default function Home() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.brand}>Dress Up</Text>
+        <View style={styles.top}>
+          <Text style={styles.brand}>Dress Up</Text>
+          <Pressable style={styles.avatar} onPress={() => router.push('/profil')} accessibilityRole="button" accessibilityLabel="Mon profil">
+            <Text style={styles.avatarText}>Profil</Text>
+          </Pressable>
+        </View>
         <View style={{ gap: spacing.xs }}>
           <Text style={type.eyebrow}>{today}</Text>
           <Text style={type.title}>On s’habille pour quoi ?</Text>
@@ -57,7 +62,10 @@ export default function Home() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.ivory },
   content: { padding: spacing.lg, gap: spacing.lg },
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brand: { fontSize: 22, color: colors.ink },
+  avatar: { minHeight: 44, paddingHorizontal: 16, borderRadius: radius.chip, backgroundColor: colors.linen, justifyContent: 'center' },
+  avatarText: { fontSize: 13, fontWeight: '600', color: colors.ink },
   hero: { backgroundColor: colors.ink, borderRadius: 24, padding: spacing.lg, gap: 14 },
   heroTitle: { fontSize: 26, color: colors.ivory, lineHeight: 30 },
   heroButton: { alignSelf: 'flex-start', backgroundColor: colors.ivory, borderRadius: radius.chip, paddingHorizontal: 22, paddingVertical: 12 },

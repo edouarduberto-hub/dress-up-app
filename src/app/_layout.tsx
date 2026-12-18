@@ -20,6 +20,16 @@ export default function RootLayout() {
             headerShadowVisible: false,
           }}
         />
+        <Stack.Screen
+          name="profil"
+          options={{
+            presentation: 'modal',
+            title: 'Mon profil',
+            headerStyle: { backgroundColor: colors.ivory },
+            headerTintColor: colors.ink,
+            headerShadowVisible: false,
+          }}
+        />
       </Stack>
     </SQLiteProvider>
   );

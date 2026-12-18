@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Button } from '@/components/Button';
-import { Chip } from '@/components/Chip';
+import { TagGroup, toggle } from '@/components/TagGroup';
 import { aiEnabled, analyzeGarment } from '@/lib/analyze';
 import { CATEGORIES, COLORS, OCCASIONS, SEASONS } from '@/lib/tags';
 import { addGarment, newId, savePhoto } from '@/lib/wardrobe';
@@ -19,15 +19,15 @@ const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
   base64: true,
 };
 
-function toggle(list: string[], value: string) {
-  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-}
-
 export default function AddGarment() {
   const db = useSQLiteContext();
+  // Pré-remplissage quand on ajoute une pièce achetée depuis une tenue.
+  const params = useLocalSearchParams<{ name?: string; category?: string }>();
   const [uri, setUri] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<string | null>(null);
+  const [name, setName] = useState(params.name ?? '');
+  const [category, setCategory] = useState<string | null>(
+    params.category && (CATEGORIES as readonly string[]).includes(params.category) ? params.category : null,
+  );
   const [color, setColor] = useState<string | null>(null);
   const [seasons, setSeasons] = useState<string[]>([]);
   const [occasions, setOccasions] = useState<string[]>([]);
@@ -124,24 +124,6 @@ export default function AddGarment() {
   );
 }
 
-function TagGroup(props: {
-  title: string;
-  options: readonly string[];
-  isSelected: (v: string) => boolean;
-  onPress: (v: string) => void;
-}) {
-  return (
-    <View style={styles.section}>
-      <Text style={type.eyebrow}>{props.title}</Text>
-      <View style={styles.wrap}>
-        {props.options.map((o) => (
-          <Chip key={o} label={o} selected={props.isSelected(o)} onPress={() => props.onPress(o)} />
-        ))}
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.ivory },
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 48 },
@@ -151,7 +133,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   hint: { fontSize: 13, color: colors.muted },
   section: { gap: spacing.sm },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   input: {
     backgroundColor: colors.white,
     borderRadius: 14,

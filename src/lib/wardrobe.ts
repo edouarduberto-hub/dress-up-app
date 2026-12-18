@@ -15,7 +15,7 @@ export type Garment = {
 
 type GarmentRow = Omit<Garment, 'seasons' | 'occasions'> & { seasons: string; occasions: string };
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 export async function migrate(db: SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -32,6 +32,19 @@ export async function migrate(db: SQLiteDatabase) {
         seasons TEXT NOT NULL,
         occasions TEXT NOT NULL,
         photo TEXT NOT NULL,
+        createdAt INTEGER NOT NULL
+      );
+    `);
+  }
+  if (version < 2) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS profile (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        data TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS outfits (
+        id TEXT PRIMARY KEY NOT NULL,
+        data TEXT NOT NULL,
         createdAt INTEGER NOT NULL
       );
     `);
