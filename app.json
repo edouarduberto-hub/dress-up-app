@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "Dress Up",
-    "slug": "dress-up-app",
+    "name": "Easy Dress",
+    "slug": "easy-dress",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.edouarduberto.dressup",
+      "bundleIdentifier": "com.edouarduberto.easydress",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -21,7 +21,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.edouarduberto.dressup",
+      "package": "com.edouarduberto.easydress",
       "permissions": [
         "android.permission.CAMERA"
       ]
@@ -36,13 +36,22 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Dress Up accède à tes photos pour ajouter tes vêtements à ta penderie.",
-          "cameraPermission": "Dress Up utilise l'appareil photo pour photographier tes vêtements.",
+          "photosPermission": "Easy Dress accède à tes photos pour ajouter tes vêtements à ta penderie.",
+          "cameraPermission": "Easy Dress utilise l'appareil photo pour photographier tes vêtements.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#F7F4EF"
         }
       ]
     ],
-    "scheme": "dressup",
+    "scheme": "easydress",
     "experiments": {
       "typedRoutes": true
     }

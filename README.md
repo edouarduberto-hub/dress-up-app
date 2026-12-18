@@ -1,4 +1,4 @@
-# Dress Up
+# Easy Dress
 
 App mobile (iPhone et Android) de garde-robe et de stylisme, construite avec Expo.
 

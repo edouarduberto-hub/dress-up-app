@@ -42,7 +42,7 @@ const PROPOSE_OUTFIT: Anthropic.Beta.BetaTool = {
   },
 };
 
-const SYSTEM = `Tu es le styliste personnel de l'app Dress Up. Tu composes une tenue complète et cohérente.
+const SYSTEM = `Tu es le styliste personnel de l'app Easy Dress. Tu composes une tenue complète et cohérente.
 
 Règles :
 - Pars d'abord de la penderie de la personne : réutilise ses pièces quand elles conviennent.

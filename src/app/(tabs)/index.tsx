@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { countGarments } from '@/lib/wardrobe';
-import { colors, radius, spacing, type } from '@/theme';
+import { colors, radius, serif, spacing, type } from '@/theme';
 
 export default function Home() {
   const db = useSQLiteContext();
@@ -22,7 +22,9 @@ export default function Home() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.top}>
-          <Text style={styles.brand}>Dress Up</Text>
+          <Text style={styles.brand}>
+            <Text style={{ fontStyle: 'italic' }}>Easy</Text> Dress
+          </Text>
           <Pressable style={styles.avatar} onPress={() => router.push('/profil')} accessibilityRole="button" accessibilityLabel="Mon profil">
             <Text style={styles.avatarText}>Profil</Text>
           </Pressable>
@@ -63,11 +65,11 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.ivory },
   content: { padding: spacing.lg, gap: spacing.lg },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brand: { fontSize: 22, color: colors.ink },
+  brand: { fontSize: 24, color: colors.ink, fontFamily: serif },
   avatar: { minHeight: 44, paddingHorizontal: 16, borderRadius: radius.chip, backgroundColor: colors.linen, justifyContent: 'center' },
   avatarText: { fontSize: 13, fontWeight: '600', color: colors.ink },
   hero: { backgroundColor: colors.ink, borderRadius: 24, padding: spacing.lg, gap: 14 },
-  heroTitle: { fontSize: 26, color: colors.ivory, lineHeight: 30 },
+  heroTitle: { fontSize: 26, color: colors.ivory, lineHeight: 30, fontFamily: serif },
   heroButton: { alignSelf: 'flex-start', backgroundColor: colors.ivory, borderRadius: radius.chip, paddingHorizontal: 22, paddingVertical: 12 },
   heroButtonText: { color: colors.ink, fontSize: 14, fontWeight: '500' },
   card: {
