@@ -49,7 +49,11 @@ const PROPOSE_LOOK: Anthropic.Beta.BetaTool = {
                   store: { type: 'string', description: 'Store or brand name' },
                   address: { type: 'string', description: 'Street address of a store in the shopping city, or "" if online only' },
                   price: { type: 'number', description: 'Price seen on the page, in the requested currency' },
-                  url: { type: 'string', description: 'Exact https link of the product page found' },
+                  url: {
+                    type: 'string',
+                    description:
+                      'Exact https link of the page of this one product (product detail page), as seen in search or fetch results. Never a search, category or listing page.',
+                  },
                   why: { type: 'string', description: 'One sentence: why this piece goes with the look' },
                 },
               },
@@ -75,39 +79,80 @@ Rules:
   the total must stay within the budget. Split the budget between the spots accordingly.
 - For each piece to buy, use web search to find a real product page that is available, in the person's size if possible.
   Favour stores that have a shop in the person's shopping city, and give that shop's street address; otherwise pick
-  stores that deliver there. Only give links you saw in the search results; never invent a URL or a price.
+  stores that deliver there. Only give links you saw in the search or fetch results; never invent a URL or a price.
+- Every link must open the page of that exact product, where the person can pick a size and add it to the cart.
+  Never give a search results page, a category, a collection or a list of products. When search only gives you
+  a list, open it with web_fetch and take the link of the chosen product from it; open the product page with
+  web_fetch to check its name, price and availability before giving it.
 - Tags in the wardrobe and the event are keys in English (e.g. "outerwear", "evening"); the person may use another language.
 - When you are done, call the propose_look tool.`;
 
 type ShopIdea = { url: string; image?: string };
 type LookAnswer = { slots?: { shop?: ShopIdea[] }[] };
 
-/** Reads the product photo (og:image) of a product page. Empty when it can't be found quickly. */
-async function productImage(url: string): Promise<string> {
+/** Path shapes retailers use for a single product page (product ids, /dp/, /products/…). */
+const PRODUCT_PATH = /\/(p|dp|pd|prd|product|products|item|items|sku)\/|[-_/]p?\d{5,}|\/buy\//i;
+/** Search pages and listings, which must never be given as a product link. */
+const LISTING_PATH = /\/(search|browse)(\/|$)|[?&](q|query|search|keyword|searchTerm)=/i;
+
+type PageInfo = { image: string; product: boolean };
+
+function pathOf(url: string) {
   try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EasyDressBot/1.0)', Accept: 'text/html' },
-      signal: AbortSignal.timeout(5000),
-      redirect: 'follow',
-    });
-    if (!res.ok) return '';
-    const html = (await res.text()).slice(0, 300_000);
-    const match =
-      html.match(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i) ??
-      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ??
-      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
-    if (!match) return '';
-    const image = new URL(match[1].replace(/&amp;/g, '&'), url).toString();
-    return image.startsWith('https://') ? image : '';
+    const u = new URL(url);
+    return u.pathname + u.search;
   } catch {
     return '';
   }
 }
 
-/** Adds the product photo to every piece to buy, all pages read in parallel. */
-async function withImages(answer: LookAnswer) {
-  const ideas = (answer.slots ?? []).flatMap((s) => s.shop ?? []);
-  await Promise.all(ideas.map(async (idea) => { idea.image = await productImage(idea.url); }));
+/**
+ * Reads the product page: its photo (og:image) and whether it is the page of one product
+ * (schema.org Product, og:type product, a product price) rather than a list of products.
+ * When the store blocks robots, the shape of the link decides.
+ */
+async function readProductPage(url: string): Promise<PageInfo> {
+  const guess = PRODUCT_PATH.test(pathOf(url)) && !LISTING_PATH.test(pathOf(url));
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EasyDressBot/1.0)', Accept: 'text/html' },
+      signal: AbortSignal.timeout(6000),
+      redirect: 'follow',
+    });
+    if (!res.ok) return { image: '', product: guess };
+    const html = (await res.text()).slice(0, 600_000);
+    const match =
+      html.match(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i) ??
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ??
+      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
+    let image = '';
+    if (match) {
+      const abs = new URL(match[1].replace(/&amp;/g, '&'), res.url || url).toString();
+      if (abs.startsWith('https://')) image = abs;
+    }
+    const productSignals =
+      /"@type"\s*:\s*(\[[^\]]*)?"Product"/.test(html) ||
+      /property=["']og:type["'][^>]+content=["'](og:)?product/i.test(html) ||
+      /(product|og):price:amount/i.test(html) ||
+      /itemtype=["']https?:\/\/schema\.org\/Product["']/i.test(html);
+    const listingSignals = /"@type"\s*:\s*"(ItemList|CollectionPage|SearchResultsPage)"/.test(html);
+    const listingPath = LISTING_PATH.test(pathOf(res.url || url));
+    const product = productSignals ? !(listingPath && listingSignals) : guess && !listingSignals;
+    return { image, product };
+  } catch {
+    return { image: '', product: guess };
+  }
+}
+
+/** Keeps only links to a single product, and adds each product's photo. Pages are read in parallel. */
+async function checkLinks(answer: LookAnswer) {
+  await Promise.all(
+    (answer.slots ?? []).map(async (slot) => {
+      const shop = slot.shop ?? [];
+      const infos = await Promise.all(shop.map((idea) => readProductPage(idea.url)));
+      slot.shop = shop.map((idea, i) => ({ ...idea, image: infos[i].image })).filter((_, i) => infos[i].product);
+    }),
+  );
   return answer;
 }
 
@@ -159,6 +204,7 @@ Deno.serve(async (req) => {
 
   const tools: Anthropic.Beta.BetaToolUnion[] = [PROPOSE_LOOK];
   if (source !== 'wardrobe') {
+    tools.unshift({ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 12 });
     tools.unshift({
       type: 'web_search_20260318',
       name: 'web_search',
@@ -187,7 +233,7 @@ Deno.serve(async (req) => {
 
       const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'propose_look');
       if (call && call.type === 'tool_use') {
-        const answer = await withImages(call.input as LookAnswer);
+        const answer = await checkLinks(call.input as LookAnswer);
         return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
       }
       if (response.stop_reason === 'refusal') return new Response('Refused', { status: 422 });

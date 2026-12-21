@@ -5,7 +5,7 @@ const API = 'https://api.fashn.ai/v1';
 const KEY = Deno.env.get('FASHN_API_KEY');
 const CATEGORIES = ['tops', 'bottoms', 'one-pieces'];
 const MAX_GARMENTS = 3;
-const STEP_TIMEOUT_MS = 45_000;
+const STEP_TIMEOUT_MS = 60_000;
 
 type Garment = { image: string; category: string };
 
@@ -17,26 +17,29 @@ async function fashn(path: string, init?: RequestInit) {
     ...init,
     headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
   });
-  if (!res.ok) throw new Error(`FASHN ${res.status}`);
-  return res.json();
+  const text = await res.text();
+  if (!res.ok) throw new Error(`FASHN ${res.status}: ${text.slice(0, 200)}`);
+  return JSON.parse(text);
 }
 
 /** Puts one piece on the person and returns the link of the result. */
 async function putOn(model: string, garment: Garment): Promise<string> {
-  const { id } = await fashn('/run', {
+  const run = await fashn('/run', {
     method: 'POST',
     body: JSON.stringify({
       model_name: 'tryon-v1.6',
       inputs: { model_image: model, garment_image: garment.image, category: garment.category, mode: 'balanced', output_format: 'jpeg' },
     }),
   });
+  if (!run?.id) throw new Error(`FASHN run refused: ${JSON.stringify(run?.error ?? run).slice(0, 200)}`);
+  const id = run.id;
   const deadline = Date.now() + STEP_TIMEOUT_MS;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2500));
     const status = await fashn(`/status/${id}`);
     if (status.status === 'completed' && Array.isArray(status.output) && status.output[0]) return status.output[0];
     if (['failed', 'canceled', 'time_out'].includes(status.status)) {
-      throw new Error(`Try-on ${status.status}: ${status.error?.name ?? ''}`);
+      throw new Error(`Try-on ${status.status}: ${status.error?.name ?? ''} ${status.error?.message ?? ''}`.trim());
     }
   }
   throw new Error('Try-on timed out');
@@ -63,6 +66,8 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ image: current }), { headers: { 'Content-Type': 'application/json' } });
   } catch (error) {
     console.error(error);
-    return new Response('Try-on failed', { status: 502 });
+    // The message names the step that failed (no secret in it), so the app can show it.
+    const message = error instanceof Error ? error.message : String(error);
+    return new Response(`Try-on failed: ${message}`, { status: 502 });
   }
 });

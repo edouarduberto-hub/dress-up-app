@@ -6,11 +6,12 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Lang, Strings } from './i18n';
 import { getProfile, saveProfile } from './profile';
 import { callFunction } from './supabase';
+import { smallJpegBase64 } from './images';
 import { saveBodyPhoto } from './wardrobe';
 
 type PhotoCheck = { ok: boolean; tips: string[] };
 
-const OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, base64: true };
+const OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
 
 async function pick(camera: boolean, t: Strings) {
   if (camera) {
@@ -59,9 +60,8 @@ export async function changeBodyPhoto(
     if (!asset) return null;
 
     onChecking?.(true);
-    const check = asset.base64
-      ? await callFunction<PhotoCheck>('check-photo', { image: asset.base64, language })
-      : null;
+    const image = await smallJpegBase64(asset.uri, 1024).catch(() => '');
+    const check = image ? await callFunction<PhotoCheck>('check-photo', { image, language }) : null;
     onChecking?.(false);
 
     let ok: boolean | null = check ? check.ok === true : null;

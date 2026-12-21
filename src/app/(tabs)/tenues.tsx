@@ -195,10 +195,13 @@ export default function Looks() {
       }
     }
     setRendering(true);
-    const name = await tryOn(profile.bodyPhoto, look, byId).catch(() => null);
+    const result = await tryOn(profile.bodyPhoto, look, byId).catch((e: unknown) => ({
+      file: null,
+      error: e instanceof Error ? e.message : String(e),
+    }));
     setRendering(false);
-    if (!name) Alert.alert(t.look.tryOn, t.look.tryOnFailed);
-    return name;
+    if (!result.file) Alert.alert(t.look.tryOn, `${t.look.tryOnFailed}\n\n(${result.error})`);
+    return result.file;
   }
 
   /** Tapping the person offers to change their photo; a new photo clears the try-on. */
