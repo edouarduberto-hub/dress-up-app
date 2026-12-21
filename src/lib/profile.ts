@@ -3,7 +3,13 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 export type Profile = {
   firstName: string;
   silhouette: string; // a SILHOUETTES key
+  gender: string; // a GENDERS key, used to make the body from a face photo
   heightCm: string;
+  /** Optional measurements, as typed (e.g. 165 lb, 32 in): they make the made-up body more precise. */
+  weight: string;
+  chest: string;
+  waist: string;
+  hips: string;
   topSize: string;
   bottomSize: string;
   shoeSize: string;
@@ -19,7 +25,12 @@ export type Profile = {
 export const EMPTY_PROFILE: Profile = {
   firstName: '',
   silhouette: '',
+  gender: '',
   heightCm: '',
+  weight: '',
+  chest: '',
+  waist: '',
+  hips: '',
   topSize: '',
   bottomSize: '',
   shoeSize: '',
@@ -31,6 +42,7 @@ export const EMPTY_PROFILE: Profile = {
 };
 
 export const SILHOUETTES = ['women', 'men', 'neutral'] as const;
+export const GENDERS = ['woman', 'man'] as const;
 export const MORPHOLOGIES = ['pear', 'invertedTriangle', 'rectangle', 'hourglass', 'oval', 'unsure'] as const;
 export const STYLES = ['classic', 'minimalist', 'chic', 'casual', 'boho', 'streetwear', 'rock', 'sportswear'] as const;
 

@@ -30,7 +30,9 @@ L'app est en anglais par défaut, avec le français au choix dans **Settings / R
   grâce à l'essayage virtuel FASHN (fonction `try-on`, haut, bas, robe et veste ; pas encore les
   chaussures ni les accessoires). Environ 0,075 $ par pièce essayée. Chaque nouvelle photo est
   vérifiée par la fonction `check-photo` (corps entier, de face, seul, bien éclairé), avec des conseils
-  pour la reprendre. Toucher sa photo (profil ou personnage) permet de la changer.
+  pour la reprendre. Toucher sa photo (profil ou personnage) permet de la changer. On peut aussi
+  ne donner qu'une photo du visage : la fonction `generate-body` (FASHN « face to model », environ
+  0,075 $) crée une photo en pied à partir du sexe, de la taille et des mensurations du profil.
 - **Settings** : langue, ville pour les achats (Manhattan par défaut) et devise (dollar par défaut).
 
 ## Analyse automatique par l'IA (optionnelle)
@@ -42,7 +44,7 @@ les pièces à acheter sur le web, d'abord dans les boutiques de la ville choisi
 1. Crée un projet sur supabase.com.
 2. `npx supabase functions deploy analyze-garment` puis `npx supabase functions deploy suggest-outfit`
 3. `npx supabase secrets set ANTHROPIC_API_KEY=...` et, pour l'essayage, `FASHN_API_KEY=...`
-   (ou dans le tableau de bord : Edge Functions > Secrets). Déploie aussi `try-on`.
+   (ou dans le tableau de bord : Edge Functions > Secrets). Déploie aussi `try-on` et `generate-body`.
 4. Copie `.env.example` en `.env` avec l'URL et la clé « anon » du projet.
 
 ## Vérifications

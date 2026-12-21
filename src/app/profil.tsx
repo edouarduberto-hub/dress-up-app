@@ -6,16 +6,16 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { TagGroup, toggle } from '@/components/TagGroup';
-import { EMPTY_PROFILE, getProfile, MORPHOLOGIES, saveProfile, SILHOUETTES, STYLES, type Profile } from '@/lib/profile';
+import { EMPTY_PROFILE, GENDERS, getProfile, MORPHOLOGIES, saveProfile, SILHOUETTES, STYLES, type Profile } from '@/lib/profile';
 import { useSettings } from '@/lib/settings';
-import { changeBodyPhoto } from '@/lib/bodyPhoto';
+import { changeBodyPhoto, type PhotoBusy } from '@/lib/bodyPhoto';
 import { photoUri } from '@/lib/wardrobe';
 import { colors, radius, spacing, type } from '@/theme';
 
 export default function ProfileScreen() {
   const db = useSQLiteContext();
   const { t, label, settings } = useSettings();
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState<PhotoBusy>(null);
   const [p, setP] = useState<Profile>(EMPTY_PROFILE);
   const [saving, setSaving] = useState(false);
 
@@ -26,7 +26,8 @@ export default function ProfileScreen() {
   const set = <K extends keyof Profile>(key: K) => (value: Profile[K]) => setP((prev) => ({ ...prev, [key]: value }));
 
   async function changePhoto() {
-    const result = await changeBodyPhoto(db, t, settings.language, setChecking);
+    // The profile on screen goes along: the body can be made from its measurements.
+    const result = await changeBodyPhoto(db, t, settings.language, setChecking, p);
     if (result) setP((prev) => ({ ...prev, bodyPhoto: result.name, bodyPhotoOk: result.ok }));
   }
 
@@ -41,11 +42,21 @@ export default function ProfileScreen() {
       <Text style={styles.intro}>{t.profile.intro}</Text>
 
       <Field label={t.profile.firstName} value={p.firstName} onChangeText={set('firstName')} placeholder={t.profile.firstNamePlaceholder} />
+      <TagGroup title={t.profile.gender} labelOf={(v) => label('gender', v)} options={GENDERS} isSelected={(v) => v === p.gender} onPress={set('gender')} />
       <TagGroup title={t.profile.silhouette} labelOf={(v) => label('silhouette', v)} options={SILHOUETTES} isSelected={(v) => v === p.silhouette} onPress={set('silhouette')} />
 
       <View style={styles.row}>
         <Field label={t.profile.height} value={p.heightCm} onChangeText={set('heightCm')} placeholder={t.profile.heightPlaceholder} />
         <Field label={t.profile.shoe} value={p.shoeSize} onChangeText={set('shoeSize')} placeholder={t.profile.shoePlaceholder} />
+      </View>
+      <Text style={type.eyebrow}>{t.profile.measurements}</Text>
+      <View style={styles.row}>
+        <Field label={t.profile.weight} value={p.weight} onChangeText={set('weight')} placeholder={t.profile.weightPlaceholder} />
+        <Field label={t.profile.chest} value={p.chest} onChangeText={set('chest')} placeholder={t.profile.chestPlaceholder} />
+      </View>
+      <View style={styles.row}>
+        <Field label={t.profile.waist} value={p.waist} onChangeText={set('waist')} placeholder={t.profile.waistPlaceholder} />
+        <Field label={t.profile.hips} value={p.hips} onChangeText={set('hips')} placeholder={t.profile.hipsPlaceholder} />
       </View>
       <View style={styles.row}>
         <Field label={t.profile.top} value={p.topSize} onChangeText={set('topSize')} placeholder={t.profile.topPlaceholder} autoCapitalize="characters" />
@@ -57,7 +68,7 @@ export default function ProfileScreen() {
         <View style={styles.photoRow}>
           <Pressable
             onPress={changePhoto}
-            disabled={checking}
+            disabled={checking !== null}
             accessibilityRole="button"
             accessibilityLabel={p.bodyPhoto ? t.profile.changePhoto : t.profile.addPhoto}
           >
@@ -78,9 +89,9 @@ export default function ProfileScreen() {
             </View>
           </Pressable>
           <View style={{ flex: 1, gap: spacing.sm }}>
-            <Text style={styles.intro}>{t.profile.bodyPhotoHint}</Text>
+            <Text style={styles.intro}>{t.profile.photoKindText}</Text>
             {checking ? (
-              <Text style={styles.status}>{t.profile.checking}</Text>
+              <Text style={styles.status}>{checking === 'generating' ? t.profile.generating : t.profile.checking}</Text>
             ) : p.bodyPhoto ? (
               <Text style={[styles.status, p.bodyPhotoOk === false && { color: colors.goldText }]}>
                 {p.bodyPhotoOk === true ? `✓ ${t.profile.photoOk}` : p.bodyPhotoOk === false ? t.profile.photoNotOk : t.profile.photoUnchecked}

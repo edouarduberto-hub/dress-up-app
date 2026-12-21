@@ -32,7 +32,7 @@ import {
 } from '@/lib/outfits';
 import { getProfile, isProfileComplete, type Profile } from '@/lib/profile';
 import { useSettings } from '@/lib/settings';
-import { changeBodyPhoto } from '@/lib/bodyPhoto';
+import { changeBodyPhoto, type PhotoBusy } from '@/lib/bodyPhoto';
 import { completeLook } from '@/lib/stylist';
 import { tryOn } from '@/lib/tryon';
 import { aiEnabled } from '@/lib/supabase';
@@ -65,7 +65,7 @@ export default function Looks() {
   const [render, setRender] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const [renderMissing, setRenderMissing] = useState<Slot[]>([]);
-  const [checkingPhoto, setCheckingPhoto] = useState(false);
+  const [checkingPhoto, setCheckingPhoto] = useState<PhotoBusy>(null);
   const [searchingSlot, setSearchingSlot] = useState<Slot | null>(null);
 
   const reload = useCallback(() => {
@@ -563,7 +563,7 @@ export default function Looks() {
       return (
         <View style={styles.pill}>
           <ActivityIndicator color={colors.ivory} />
-          <Text style={styles.pillText}>{checkingPhoto ? t.profile.checking : t.look.tryOnLoading}</Text>
+          <Text style={styles.pillText}>{checkingPhoto === 'generating' ? t.profile.generating : checkingPhoto ? t.profile.checking : t.look.tryOnLoading}</Text>
         </View>
       );
     }
