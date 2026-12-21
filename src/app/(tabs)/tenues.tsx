@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -203,7 +204,9 @@ export default function Looks() {
     if (!result.file) {
       Alert.alert(
         t.look.tryOn,
-        result.error === 'no garment with a photo' ? t.look.tryOnNoPhotos : `${t.look.tryOnFailed}\n\n(${result.error})`,
+        result.error === 'no garment with a photo'
+          ? `${t.look.tryOnNoPhotos}\n\n(${'details' in result ? result.details : ''})`
+          : `${t.look.tryOnFailed}\n\n(${result.error})`,
       );
     }
     return result.file;
@@ -252,7 +255,15 @@ export default function Looks() {
   const confirmDelete = (l: Look) =>
     Alert.alert(t.outfits.deleteTitle, l.title, [
       { text: t.outfits.cancel, style: 'cancel' },
-      { text: t.outfits.delete, style: 'destructive', onPress: () => deleteLook(db, l).then(reload) },
+      {
+        text: t.outfits.delete,
+        style: 'destructive',
+        onPress: () =>
+          deleteLook(db, l).then(() => {
+            if (viewing?.id === l.id) setViewing(null);
+            reload();
+          }),
+      },
     ]);
 
   const bodyUri = profile?.bodyPhoto ? photoUri(profile.bodyPhoto) : undefined;
@@ -270,9 +281,20 @@ export default function Looks() {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={{ gap: 6 }}>
-            <Text style={type.eyebrow}>{[label('event', viewing.request.event), viewing.request.when].filter(Boolean).join(' · ')}</Text>
-            <Text style={styles.resultTitle}>{viewing.title}</Text>
+          <View style={styles.between}>
+            <View style={{ gap: 6, flex: 1 }}>
+              <Text style={type.eyebrow}>{[label('event', viewing.request.event), viewing.request.when].filter(Boolean).join(' · ')}</Text>
+              <Text style={styles.resultTitle}>{viewing.title}</Text>
+            </View>
+            <Pressable
+              onPress={() => confirmDelete(viewing)}
+              hitSlop={10}
+              style={styles.trash}
+              accessibilityRole="button"
+              accessibilityLabel={t.outfits.delete}
+            >
+              <Ionicons name="trash-outline" size={22} color={colors.ink} />
+            </Pressable>
           </View>
           <Mannequin
             slots={slotViews(viewing.picks, false)}
@@ -419,6 +441,15 @@ export default function Looks() {
                     {l.request.when || new Date(l.createdAt).toLocaleDateString(t.locale)} · {label('event', l.request.event)}
                   </Text>
                 </View>
+                <Pressable
+                  onPress={() => confirmDelete(l)}
+                  hitSlop={10}
+                  style={styles.trash}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.outfits.delete}
+                >
+                  <Ionicons name="trash-outline" size={20} color={colors.muted} />
+                </Pressable>
                 <Text style={styles.chevron}>›</Text>
               </Pressable>
             ))}
@@ -561,6 +592,7 @@ const styles = StyleSheet.create({
   savedRow: { backgroundColor: colors.white, borderRadius: radius.card, paddingVertical: 14, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },
   chevron: { fontSize: 24, color: colors.ink },
+  trash: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   pill: {
     flexDirection: 'row',
     gap: 8,

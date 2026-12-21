@@ -7,10 +7,37 @@ const CATEGORIES = ['tops', 'bottoms', 'one-pieces'];
 const MAX_GARMENTS = 3;
 const STEP_TIMEOUT_MS = 60_000;
 
-type Garment = { image: string; category: string };
+type Garment = { image?: string; url?: string; category: string };
 
 const isImage = (v: unknown): v is string =>
   typeof v === 'string' && (v.startsWith('https://') || v.startsWith('data:image/')) && v.length < 10_000_000;
+
+/** Photo of a product, read from its page (og:image), for pieces to buy that came without one. */
+async function productPhoto(url: string): Promise<string> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(8000),
+      redirect: 'follow',
+    });
+    if (!res.ok) return '';
+    const html = (await res.text()).slice(0, 800_000);
+    const match =
+      html.match(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i) ??
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ??
+      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) ??
+      html.match(/"image"\s*:\s*\[?\s*"(https:[^"]+)"/);
+    if (!match) return '';
+    const image = new URL(match[1].replace(/&amp;/g, '&').replace(/\\\//g, '/'), res.url || url).toString();
+    return image.startsWith('https://') ? image : '';
+  } catch {
+    return '';
+  }
+}
 
 async function fashn(path: string, init?: RequestInit) {
   const res = await fetch(`${API}${path}`, {
@@ -23,7 +50,7 @@ async function fashn(path: string, init?: RequestInit) {
 }
 
 /** Puts one piece on the person and returns the link of the result. */
-async function putOn(model: string, garment: Garment): Promise<string> {
+async function putOn(model: string, garment: Garment & { image: string }): Promise<string> {
   const run = await fashn('/run', {
     method: 'POST',
     body: JSON.stringify({
@@ -55,10 +82,24 @@ Deno.serve(async (req) => {
   } catch {
     return new Response('Invalid JSON', { status: 400 });
   }
-  const garments = (Array.isArray(body.garments) ? body.garments : [])
-    .filter((g) => isImage(g?.image) && CATEGORIES.includes(g?.category))
+  const requested = (Array.isArray(body.garments) ? body.garments : [])
+    .filter((g) => CATEGORIES.includes(g?.category))
     .slice(0, MAX_GARMENTS);
-  if (!isImage(body.model) || garments.length === 0) return new Response('Missing images', { status: 400 });
+  // Pieces to buy may come with only their product page: read their photo from it.
+  const garments = (
+    await Promise.all(
+      requested.map(async (g) => {
+        if (isImage(g.image)) return g;
+        if (typeof g.url === 'string' && g.url.startsWith('https://')) {
+          const image = await productPhoto(g.url);
+          if (image) return { ...g, image };
+        }
+        return null;
+      }),
+    )
+  ).filter((g): g is Garment & { image: string } => g !== null);
+  if (!isImage(body.model)) return new Response('Missing photo of the person', { status: 400 });
+  if (garments.length === 0) return new Response('No photo found for these pieces', { status: 422 });
 
   try {
     let current = body.model;
