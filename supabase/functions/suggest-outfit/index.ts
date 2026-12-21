@@ -153,7 +153,9 @@ function pathOf(url: string) {
  * When the store blocks robots, the shape of the link decides.
  */
 async function readProductPage(url: string): Promise<PageInfo> {
-  const guess = PRODUCT_PATH.test(pathOf(url)) && !LISTING_PATH.test(pathOf(url));
+  // The stylist opened the page with web_fetch already: only clear listings are rejected here.
+  // When the store blocks robots, a link that does not look like a search or listing is kept.
+  const guess = !LISTING_PATH.test(pathOf(url)) || PRODUCT_PATH.test(pathOf(url));
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EasyDressBot/1.0)', Accept: 'text/html' },
@@ -178,7 +180,7 @@ async function readProductPage(url: string): Promise<PageInfo> {
       /itemtype=["']https?:\/\/schema\.org\/Product["']/i.test(html);
     const listingSignals = /"@type"\s*:\s*"(ItemList|CollectionPage|SearchResultsPage)"/.test(html);
     const listingPath = LISTING_PATH.test(pathOf(res.url || url));
-    const product = productSignals ? !(listingPath && listingSignals) : guess && !listingSignals;
+    const product = productSignals ? !(listingPath && listingSignals) : !listingSignals && !listingPath;
     return { image, product };
   } catch {
     return { image: '', product: guess };
@@ -285,56 +287,88 @@ Deno.serve(async (req) => {
     );
     if (!plan) return new Response('No plan', { status: 502 });
 
-    const planned = plan.slots.filter((s) => emptySlots.includes(s.slot));
+    // Every empty spot gets an entry, even if the plan forgot one.
+    const planned: PlannedSlot[] = emptySlots.map(
+      (slot) => plan.slots.find((p) => p.slot === slot) ?? { slot, wardrobeIds: [], shoppingBrief: '', maxPrice: 0 },
+    );
+    for (const p of planned) {
+      if (!p.shoppingBrief.trim()) p.shoppingBrief = `${p.slot} that goes with the look "${plan.title}"`;
+    }
+
+    // Share of the budget for each spot to buy. The plan's split is kept when it uses 85 to 100% of the
+    // budget; otherwise it is scaled up (or replaced by a usual split), so the budget is really used.
+    const WEIGHTS: Record<string, number> = { outerwear: 0.35, top: 0.25, bottom: 0.25, shoes: 0.3, accessory: 0.12 };
+    const planSum = planned.reduce((sum, p) => sum + Math.max(0, p.maxPrice || 0), 0);
+    const allPriced = planned.every((p) => p.maxPrice > 0);
+    const maxPrices = new Map<string, number>();
+    if (allPriced && planSum >= budget * 0.85 && planSum <= budget) {
+      planned.forEach((p) => maxPrices.set(p.slot, p.maxPrice));
+    } else if (allPriced && planSum > 0) {
+      planned.forEach((p) => maxPrices.set(p.slot, Math.floor((p.maxPrice / planSum) * budget)));
+    } else {
+      const weightSum = planned.reduce((sum, p) => sum + (WEIGHTS[p.slot] ?? 0.2), 0);
+      planned.forEach((p) => maxPrices.set(p.slot, Math.floor(((WEIGHTS[p.slot] ?? 0.2) / weightSum) * budget)));
+    }
 
     // Step 2: one product search per spot to buy, at the same time.
     const searchTools: Anthropic.Beta.BetaToolUnion[] = [
       {
         type: 'web_search_20260318',
         name: 'web_search',
-        max_uses: 4,
+        max_uses: 5,
         ...(city === DEFAULT_CITY
           ? { user_location: { type: 'approximate' as const, city: 'New York', region: 'New York', country: 'US', timezone: 'America/New_York' } }
           : {}),
       },
-      { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5 },
+      { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 6 },
       PROPOSE_PRODUCTS,
     ];
-    let spent = 0;
     const shopBySlot = new Map<string, ShopIdea[]>();
-    if (source !== 'wardrobe') {
+    const debug: Record<string, unknown> = { budget, maxPrices: Object.fromEntries(maxPrices) };
+
+    const search = async (s: PlannedSlot, maxPrice: number, retry: boolean) => {
+      const found = await runUntilTool<{ products: ShopIdea[] }>(
+        {
+          system: SHOP_SYSTEM,
+          tools: searchTools,
+          effort: 'low',
+          content: [
+            `Brief: ${s.shoppingBrief}`,
+            `Spot on the look: ${s.slot}. Maximum price: ${maxPrice} ${currency}. ` +
+              `Aim for about ${Math.round(maxPrice * 0.8)} ${currency}, never below ${Math.round(maxPrice * 0.5)}.`,
+            `Shopping city: ${city}. My profile (gender, sizes, style): ${JSON.stringify(body.profile ?? {})}`,
+            `Look: ${plan.title}. Pieces already chosen: ${JSON.stringify(body.pinned ?? {})}`,
+            ...(retry
+              ? ['A first search found nothing usable. Widen it: other stores, other close styles. Return at least one product.']
+              : []),
+            `Write the names and every "why" in ${languageName}.`,
+          ].join('\n\n'),
+        },
+        'propose_products',
+        deadline - 8_000,
+      ).catch((error) => {
+        console.error(`search ${s.slot}`, error);
+        return null;
+      });
+      const affordable = (found?.products ?? []).filter((p) => p.price > 0 && p.price <= maxPrice);
+      // Prefer pieces that use the budget: drop the cheap ones when better-priced ones exist.
+      const wellPriced = affordable.filter((p) => p.price >= maxPrice * 0.5);
+      const chosen = (wellPriced.length ? wellPriced : affordable).sort((a, b) => b.price - a.price);
+      const checked = await checkLinks(chosen);
+      debug[`${s.slot}${retry ? ' (retry)' : ''}`] = { found: found?.products?.length ?? 'none', affordable: affordable.length, kept: checked.length };
+      return checked;
+    };
+
+    if (source !== 'wardrobe' && budget > 0) {
       await Promise.all(
-        planned
-          .filter((s) => s.shoppingBrief.trim() && s.maxPrice > 0)
-          .map(async (s) => {
-            // Never let one spot's maximum push the total over the budget.
-            const maxPrice = Math.min(s.maxPrice, Math.max(0, budget - spent));
-            spent += maxPrice;
-            if (maxPrice <= 0) return;
-            const found = await runUntilTool<{ products: ShopIdea[] }>(
-              {
-                system: SHOP_SYSTEM,
-                tools: searchTools,
-                effort: 'low',
-                content: [
-                  `Brief: ${s.shoppingBrief}`,
-                  `Spot on the look: ${s.slot}. Maximum price: ${maxPrice} ${currency}.`,
-                  `Shopping city: ${city}. My profile (sizes, style): ${JSON.stringify(body.profile ?? {})}`,
-                  `Look: ${plan.title}. Pieces already chosen: ${JSON.stringify(body.pinned ?? {})}`,
-                  `Write the names and every "why" in ${languageName}.`,
-                ].join('\n\n'),
-              },
-              'propose_products',
-              deadline - 8_000,
-            ).catch((error) => {
-              console.error(`search ${s.slot}`, error);
-              return null;
-            });
-            const affordable = (found?.products ?? [])
-              .filter((p) => p.price > 0 && p.price <= maxPrice)
-              .sort((a, b) => b.price - a.price);
-            shopBySlot.set(s.slot, await checkLinks(affordable));
-          }),
+        planned.map(async (s) => {
+          const maxPrice = maxPrices.get(s.slot) ?? 0;
+          if (maxPrice <= 0) return;
+          let products = await search(s, maxPrice, false);
+          // One more try for an empty spot, if there is time left.
+          if (!products.length && deadline - Date.now() > 40_000) products = await search(s, maxPrice, true);
+          shopBySlot.set(s.slot, products);
+        }),
       );
     }
 
@@ -346,6 +380,7 @@ Deno.serve(async (req) => {
         wardrobeIds: source === 'shop' ? [] : s.wardrobeIds,
         shop: shopBySlot.get(s.slot) ?? [],
       })),
+      debug,
     };
     return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
   } catch (error) {
