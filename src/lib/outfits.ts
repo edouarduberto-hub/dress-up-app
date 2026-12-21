@@ -28,6 +28,8 @@ export type LookRequest = {
   when: string;
   budget: number;
   source: Source;
+  /** What the person wants for the piece being searched again, e.g. "darker, in leather". */
+  pieceNote?: string;
 };
 
 export type ShopIdea = {

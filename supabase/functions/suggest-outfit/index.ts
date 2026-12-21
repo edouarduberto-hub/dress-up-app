@@ -71,7 +71,7 @@ const PROPOSE_PRODUCTS: Anthropic.Beta.BetaTool = {
     properties: {
       products: {
         type: 'array',
-        description: 'Up to 3 different products, cheapest first',
+        description: 'Up to 3 different products, closest to the maximum price first',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -100,13 +100,15 @@ they place the pieces they want to wear, and you plan what goes in the empty spo
 Spots: outerwear, top (a top or a dress), bottom, shoes, accessory. A dress in the top spot covers the bottom spot.
 - Every idea must go with the pieces already placed, the occasion, the season, the body shape, sizes and style.
 - Source "wardrobe": only wardrobe ideas. Source "shop": only pieces to buy. Source "mix": both.
-- Split the budget between the spots to buy: the person may pick the most expensive idea of every spot,
-  so the maxPrice of all spots added up must stay within the budget.
+- Split the budget between the spots to buy and use most of it: the maxPrice of all spots added up should be
+  close to the whole budget (90 to 100%), never above it. A bigger budget means better quality pieces:
+  with 350 dollars for a date, aim for a look around 300 to 350 dollars, not 90.
 - Tags in the wardrobe and the event are keys in English (e.g. "outerwear", "evening").
 - Call plan_look once.`;
 
 const SHOP_SYSTEM = `You find clothes to buy for the Easy Dress app.
-- Find up to 3 different products matching the brief, each costing at most the given maximum price.
+- Find up to 3 different products matching the brief. Each costs at most the given maximum price, and should be
+  close to it (between 60% and 100% of it): the person wants to use their budget. Most expensive first.
 - Favour stores that have a shop in the person's shopping city, and give that shop's street address;
   otherwise pick stores that deliver there.
 - Every link must open the page of that exact product, where the person can pick a size and add it to the cart.
@@ -231,7 +233,7 @@ type Body = {
   wardrobe?: unknown[];
   pinned?: Record<string, unknown>;
   emptySlots?: string[];
-  request?: { budget?: number; source?: string };
+  request?: { budget?: number; source?: string; pieceNote?: string };
   language?: string;
   city?: string;
   currency?: string;
@@ -272,6 +274,9 @@ Deno.serve(async (req) => {
           `Empty spots to complete: ${emptySlots.join(', ')}`,
           `My wardrobe: ${JSON.stringify(body.wardrobe)}`,
           `My request: ${JSON.stringify(body.request)}`,
+          ...(body.request.pieceNote
+            ? [`For the piece to find, I want: ${String(body.request.pieceNote).slice(0, 300)}. Follow this closely.`]
+            : []),
           `Plan my look. Write the title and the explanation in ${languageName}.`,
         ].join('\n\n'),
       },
@@ -325,7 +330,9 @@ Deno.serve(async (req) => {
               console.error(`search ${s.slot}`, error);
               return null;
             });
-            const affordable = (found?.products ?? []).filter((p) => p.price > 0 && p.price <= maxPrice);
+            const affordable = (found?.products ?? [])
+              .filter((p) => p.price > 0 && p.price <= maxPrice)
+              .sort((a, b) => b.price - a.price);
             shopBySlot.set(s.slot, await checkLinks(affordable));
           }),
       );

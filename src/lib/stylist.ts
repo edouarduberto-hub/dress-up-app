@@ -27,6 +27,8 @@ export async function completeLook(
   pinned: Partial<Record<Slot, string>>,
   emptySlots: Slot[],
   settings: Settings,
+  /** Pieces to buy already chosen on the look, so new ideas go with them. */
+  chosenToBuy: Partial<Record<Slot, ShopIdea>> = {},
 ): Promise<Proposal | null> {
   // Older profiles may still hold a city: the shopping city now comes from the settings.
   const { city: _oldCity, ...cleanProfile } = profile as Profile & { city?: string };
@@ -38,7 +40,16 @@ export async function completeLook(
     currency: settings.currency,
     request,
     wardrobe: wardrobeSummary(garments),
-    pinned: Object.fromEntries(Object.entries(pinned).map(([slot, id]) => [slot, wardrobeSummary([byId.get(id)!])[0]])),
+    pinned: {
+      ...Object.fromEntries(
+        Object.entries(chosenToBuy).map(([slot, p]) => [slot, { name: p.name, category: p.category, price: p.price, store: p.store }]),
+      ),
+      ...Object.fromEntries(
+        Object.entries(pinned)
+          .filter(([, id]) => byId.has(id))
+          .map(([slot, id]) => [slot, wardrobeSummary([byId.get(id)!])[0]]),
+      ),
+    },
     emptySlots,
   });
   if (!answer || !Array.isArray(answer.slots)) return null;

@@ -65,6 +65,7 @@ export default function Looks() {
   const [render, setRender] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const [checkingPhoto, setCheckingPhoto] = useState(false);
+  const [searchingSlot, setSearchingSlot] = useState<Slot | null>(null);
 
   const reload = useCallback(() => {
     getProfile(db).then(setProfile);
@@ -115,6 +116,8 @@ export default function Looks() {
           caption: idea.item.name,
           state: 'suggested',
         };
+      } else if (editable && searchingSlot === slot) {
+        views[slot] = { label: slotLabel, caption: t.look.searching, state: 'empty' };
       } else {
         const noIdea = editable && proposal && !proposal.ideas[slot]?.length;
         views[slot] = { label: slotLabel, caption: noIdea ? t.look.noIdeas : editable ? t.look.tapToAdd : '—', state: 'empty' };
@@ -123,19 +126,85 @@ export default function Looks() {
     return views;
   }
 
-  /** First idea of each spot that still fits in the budget. */
+  /**
+   * One idea per spot, using the budget well: for each spot, the most expensive piece to buy that
+   * still leaves enough for the cheapest piece of the spots after it; a wardrobe piece otherwise.
+   */
   function firstChoices(p: Proposal, max: number) {
     const next: Partial<Record<Slot, number>> = {};
-    let total = 0;
-    for (const slot of SLOTS) {
+    const cheapest = (slot: Slot) => {
       const ideas = p.ideas[slot] ?? [];
-      const index = ideas.findIndex((i) => i.kind === 'wardrobe' || total + i.item.price <= max);
-      if (index < 0) continue;
-      next[slot] = index;
-      const idea = ideas[index];
+      if (!ideas.length || ideas.some((i) => i.kind === 'wardrobe')) return 0;
+      return Math.min(...ideas.map((i) => (i.kind === 'shop' ? i.item.price : 0)));
+    };
+    let total = 0;
+    SLOTS.forEach((slot, n) => {
+      const ideas = p.ideas[slot] ?? [];
+      const reserve = SLOTS.slice(n + 1).reduce((sum, s) => sum + cheapest(s), 0);
+      let best = -1;
+      ideas.forEach((idea, index) => {
+        if (idea.kind !== 'shop' || total + idea.item.price + reserve > max) return;
+        const current = ideas[best];
+        if (best < 0 || (current.kind === 'shop' && idea.item.price > current.item.price)) best = index;
+      });
+      if (best < 0) best = ideas.findIndex((i) => i.kind === 'wardrobe');
+      if (best < 0) return;
+      next[slot] = best;
+      const idea = ideas[best];
       if (idea.kind === 'shop') total += idea.item.price;
-    }
+    });
     return next;
+  }
+
+  /** New ideas for one piece only, keeping the rest of the look. */
+  async function searchSlot(slot: Slot, note = '') {
+    if (!profile) return;
+    setPickerSlot(null);
+    const others: Picks = { ...picks };
+    delete others[slot];
+    const spentOnOthers = shopTotal(others);
+    if (source !== 'wardrobe' && budgetValue - spentOnOthers <= 0) {
+      Alert.alert(t.look.searchThis, t.look.budgetRequired);
+      return;
+    }
+    const request: LookRequest = {
+      event,
+      details: details.trim(),
+      when: when.trim(),
+      budget: Math.max(0, budgetValue - spentOnOthers),
+      source,
+      ...(note ? { pieceNote: note } : {}),
+    };
+    const otherPinned: Partial<Record<Slot, string>> = {};
+    const otherToBuy: Partial<Record<Slot, ShopIdea>> = {};
+    for (const s of SLOTS) {
+      const idea = others[s];
+      if (idea?.kind === 'wardrobe') otherPinned[s] = idea.garmentId;
+      else if (idea?.kind === 'shop') otherToBuy[s] = idea.item;
+    }
+    setSearchingSlot(slot);
+    const ai = await completeLook(profile, garments, request, otherPinned, [slot], settings, otherToBuy);
+    const found = ai ?? proposeLocally(garments, request, otherPinned, [slot], t);
+    const slotIdeas = found.ideas[slot] ?? [];
+    setSearchingSlot(null);
+    setPinned((prev) => {
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+    setProposal((prev) => ({
+      title: prev?.title ?? found.title,
+      explanation: prev?.explanation ?? found.explanation,
+      ideas: { ...(prev?.ideas ?? {}), [slot]: slotIdeas },
+    }));
+    const best = firstChoices({ title: '', explanation: '', ideas: { [slot]: slotIdeas } }, request.budget)[slot];
+    setChoice((c) => {
+      const next = { ...c };
+      if (best === undefined) delete next[slot];
+      else next[slot] = best;
+      return next;
+    });
+    setRender(null);
   }
 
   async function complete() {
@@ -466,6 +535,10 @@ export default function Looks() {
         closeLabel={t.outfits.close}
         onPick={pick}
         onClose={() => setPickerSlot(null)}
+        onSearch={pickerSlot && !loading && !searchingSlot ? (note) => searchSlot(pickerSlot, note) : undefined}
+        searchLabel={t.look.searchThis}
+        noteLabel={t.look.searchNote}
+        notePlaceholder={t.look.searchNotePlaceholder}
       />
     </SafeAreaView>
   );
