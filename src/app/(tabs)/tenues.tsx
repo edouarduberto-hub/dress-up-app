@@ -200,7 +200,12 @@ export default function Looks() {
       error: e instanceof Error ? e.message : String(e),
     }));
     setRendering(false);
-    if (!result.file) Alert.alert(t.look.tryOn, `${t.look.tryOnFailed}\n\n(${result.error})`);
+    if (!result.file) {
+      Alert.alert(
+        t.look.tryOn,
+        result.error === 'no garment with a photo' ? t.look.tryOnNoPhotos : `${t.look.tryOnFailed}\n\n(${result.error})`,
+      );
+    }
     return result.file;
   }
 

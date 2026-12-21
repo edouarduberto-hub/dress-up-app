@@ -1,19 +1,27 @@
 // Supabase function (Deno): completes a look. The person has placed some pieces on the
 // mannequin; for every empty spot it returns up to three ideas from their wardrobe and/or
-// up to three pieces to buy, found with web search in stores of their shopping city first
-// (Manhattan by default), with links, and always within the budget.
+// up to three pieces to buy, with a direct link to each product, found in stores of their
+// shopping city first (Manhattan by default), and always within the budget.
+//
+// To stay well under Supabase's 150-second limit, it works in two steps:
+// 1. a quick plan (no web): title, explanation, wardrobe ideas, and for each spot to buy
+//    a short brief with its share of the budget;
+// 2. one product search per spot, all at the same time, each with its own deadline.
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
 const client = new Anthropic(); // reads ANTHROPIC_API_KEY
-const MAX_RESUMES = 4;
+const MODEL = 'claude-opus-5-5';
 const SLOTS = ['outerwear', 'top', 'bottom', 'shoes', 'accessory'];
 const CATEGORIES = ['tops', 'bottoms', 'dresses', 'outerwear', 'shoes', 'accessories'];
 const LANGUAGE_NAMES: Record<string, string> = { en: 'English', fr: 'French' };
 const DEFAULT_CITY = 'Manhattan, New York';
+/** Total time we allow ourselves, leaving room under the 150-second limit. */
+const TOTAL_BUDGET_MS = 130_000;
+const MAX_RESUMES = 3;
 
-const PROPOSE_LOOK: Anthropic.Beta.BetaTool = {
-  name: 'propose_look',
-  description: 'Returns the ideas for the look. Call it once, when every empty spot has its ideas.',
+const PLAN_LOOK: Anthropic.Beta.BetaTool = {
+  name: 'plan_look',
+  description: 'Returns the plan for the look. Call it once.',
   strict: true,
   input_schema: {
     type: 'object',
@@ -21,14 +29,14 @@ const PROPOSE_LOOK: Anthropic.Beta.BetaTool = {
     required: ['title', 'explanation', 'slots'],
     properties: {
       title: { type: 'string', description: 'Short, elegant title for the look' },
-      explanation: { type: 'string', description: 'Two or three sentences: why these ideas work with the chosen pieces' },
+      explanation: { type: 'string', description: 'Two or three sentences: why this look works with the chosen pieces' },
       slots: {
         type: 'array',
         description: 'One entry per empty spot',
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['slot', 'wardrobeIds', 'shop'],
+          required: ['slot', 'wardrobeIds', 'shoppingBrief', 'maxPrice'],
           properties: {
             slot: { type: 'string', enum: SLOTS },
             wardrobeIds: {
@@ -36,27 +44,14 @@ const PROPOSE_LOOK: Anthropic.Beta.BetaTool = {
               items: { type: 'string' },
               description: 'Up to 3 ids of wardrobe pieces that fit this spot, best first. Empty when the source is "shop".',
             },
-            shop: {
-              type: 'array',
-              description: 'Up to 3 different pieces to buy for this spot, cheapest first. Empty when the source is "wardrobe".',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: ['name', 'category', 'store', 'address', 'price', 'url', 'why'],
-                properties: {
-                  name: { type: 'string' },
-                  category: { type: 'string', enum: CATEGORIES },
-                  store: { type: 'string', description: 'Store or brand name' },
-                  address: { type: 'string', description: 'Street address of a store in the shopping city, or "" if online only' },
-                  price: { type: 'number', description: 'Price seen on the page, in the requested currency' },
-                  url: {
-                    type: 'string',
-                    description:
-                      'Exact https link of the page of this one product (product detail page), as seen in search or fetch results. Never a search, category or listing page.',
-                  },
-                  why: { type: 'string', description: 'One sentence: why this piece goes with the look' },
-                },
-              },
+            shoppingBrief: {
+              type: 'string',
+              description:
+                'What to buy for this spot, precise enough to search stores (type, color, material, cut, gender). Empty when the source is "wardrobe".',
+            },
+            maxPrice: {
+              type: 'number',
+              description: 'Most this one piece may cost. The maxPrice of all spots added up never exceeds the budget. 0 when nothing to buy.',
             },
           },
         },
@@ -65,30 +60,74 @@ const PROPOSE_LOOK: Anthropic.Beta.BetaTool = {
   },
 };
 
-const SYSTEM = `You are the personal stylist of the Easy Dress app. The person builds a look on a mannequin:
-they place the pieces they want to wear, and you suggest what goes in the empty spots.
+const PROPOSE_PRODUCTS: Anthropic.Beta.BetaTool = {
+  name: 'propose_products',
+  description: 'Returns the products found. Call it once, when you have checked them.',
+  strict: true,
+  input_schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['products'],
+    properties: {
+      products: {
+        type: 'array',
+        description: 'Up to 3 different products, cheapest first',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['name', 'category', 'store', 'address', 'price', 'url', 'why'],
+          properties: {
+            name: { type: 'string' },
+            category: { type: 'string', enum: CATEGORIES },
+            store: { type: 'string', description: 'Store or brand name' },
+            address: { type: 'string', description: 'Street address of a store in the shopping city, or "" if online only' },
+            price: { type: 'number', description: 'Price seen on the product page, in the requested currency' },
+            url: {
+              type: 'string',
+              description:
+                'Exact https link of the page of this one product (product detail page). Never a search, category or listing page.',
+            },
+            why: { type: 'string', description: 'One sentence: why this piece goes with the look' },
+          },
+        },
+      },
+    },
+  },
+};
 
+const PLAN_SYSTEM = `You are the personal stylist of the Easy Dress app. The person builds a look on a mannequin:
+they place the pieces they want to wear, and you plan what goes in the empty spots.
 Spots: outerwear, top (a top or a dress), bottom, shoes, accessory. A dress in the top spot covers the bottom spot.
-
-Rules:
 - Every idea must go with the pieces already placed, the occasion, the season, the body shape, sizes and style.
-- Source "wardrobe": only ideas from the person's wardrobe (wardrobeIds), no shopping.
-  Source "shop": only pieces to buy. Source "mix": both, wardrobe ideas when they fit, and pieces to buy.
-- Give several real options per empty spot (up to 3 of each kind), different from each other.
-- Budget: the person will pick one idea per spot. Even if they pick the most expensive idea of every spot,
-  the total must stay within the budget. Split the budget between the spots accordingly.
-- For each piece to buy, use web search to find a real product page that is available, in the person's size if possible.
-  Favour stores that have a shop in the person's shopping city, and give that shop's street address; otherwise pick
-  stores that deliver there. Only give links you saw in the search or fetch results; never invent a URL or a price.
+- Source "wardrobe": only wardrobe ideas. Source "shop": only pieces to buy. Source "mix": both.
+- Split the budget between the spots to buy: the person may pick the most expensive idea of every spot,
+  so the maxPrice of all spots added up must stay within the budget.
+- Tags in the wardrobe and the event are keys in English (e.g. "outerwear", "evening").
+- Call plan_look once.`;
+
+const SHOP_SYSTEM = `You find clothes to buy for the Easy Dress app.
+- Find up to 3 different products matching the brief, each costing at most the given maximum price.
+- Favour stores that have a shop in the person's shopping city, and give that shop's street address;
+  otherwise pick stores that deliver there.
 - Every link must open the page of that exact product, where the person can pick a size and add it to the cart.
   Never give a search results page, a category, a collection or a list of products. When search only gives you
-  a list, open it with web_fetch and take the link of the chosen product from it; open the product page with
-  web_fetch to check its name, price and availability before giving it.
-- Tags in the wardrobe and the event are keys in English (e.g. "outerwear", "evening"); the person may use another language.
-- When you are done, call the propose_look tool.`;
+  a list, open it with web_fetch and take the link of one product from it. Open each product page with web_fetch
+  to check its name, price and availability before giving it.
+- Only give links and prices you saw; never invent them. Be quick: a few searches and fetches are enough.
+- Call propose_products once.`;
 
-type ShopIdea = { url: string; image?: string };
-type LookAnswer = { slots?: { shop?: ShopIdea[] }[] };
+type ShopIdea = {
+  name: string;
+  category: string;
+  store: string;
+  address: string;
+  price: number;
+  url: string;
+  why: string;
+  image?: string;
+};
+type PlannedSlot = { slot: string; wardrobeIds: string[]; shoppingBrief: string; maxPrice: number };
+type Plan = { title: string; explanation: string; slots: PlannedSlot[] };
 
 /** Path shapes retailers use for a single product page (product ids, /dp/, /products/…). */
 const PRODUCT_PATH = /\/(p|dp|pd|prd|product|products|item|items|sku)\/|[-_/]p?\d{5,}|\/buy\//i;
@@ -145,15 +184,46 @@ async function readProductPage(url: string): Promise<PageInfo> {
 }
 
 /** Keeps only links to a single product, and adds each product's photo. Pages are read in parallel. */
-async function checkLinks(answer: LookAnswer) {
-  await Promise.all(
-    (answer.slots ?? []).map(async (slot) => {
-      const shop = slot.shop ?? [];
-      const infos = await Promise.all(shop.map((idea) => readProductPage(idea.url)));
-      slot.shop = shop.map((idea, i) => ({ ...idea, image: infos[i].image })).filter((_, i) => infos[i].product);
-    }),
-  );
-  return answer;
+async function checkLinks(products: ShopIdea[]): Promise<ShopIdea[]> {
+  const infos = await Promise.all(products.map((p) => readProductPage(p.url)));
+  return products.map((p, i) => ({ ...p, image: infos[i].image })).filter((_, i) => infos[i].product);
+}
+
+/** Runs a conversation until the model calls `toolName`; follows pause_turn. Returns the tool input. */
+async function runUntilTool<T>(
+  params: { system: string; tools: Anthropic.Beta.BetaToolUnion[]; content: string; effort: 'low' | 'medium' },
+  toolName: string,
+  deadline: number,
+): Promise<T | null> {
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: params.content }];
+  let containerId: string | undefined;
+  for (let i = 0; i <= MAX_RESUMES; i++) {
+    const remaining = deadline - Date.now();
+    if (remaining < 5_000) return null;
+    const response = await client.beta.messages.create(
+      {
+        model: MODEL,
+        max_tokens: 8000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: params.effort },
+        system: params.system,
+        tools: params.tools,
+        messages,
+        ...(containerId ? { container: containerId } : {}),
+      },
+      { timeout: remaining, maxRetries: 0 },
+    );
+    if (response.container?.id) containerId = response.container.id;
+    const call = response.content.find((b) => b.type === 'tool_use' && b.name === toolName);
+    if (call && call.type === 'tool_use') return call.input as T;
+    if (response.stop_reason === 'refusal') return null;
+    messages.push({ role: 'assistant', content: response.content });
+    if (response.stop_reason !== 'pause_turn') {
+      messages.push({ role: 'user', content: `Now call ${toolName}.` });
+    }
+  }
+  return null;
 }
 
 type Body = {
@@ -169,6 +239,7 @@ type Body = {
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
 
   let body: Body;
   try {
@@ -184,66 +255,92 @@ Deno.serve(async (req) => {
   const languageName = LANGUAGE_NAMES[body.language ?? 'en'] ?? 'English';
   const city = (body.city ?? '').trim().slice(0, 120) || DEFAULT_CITY;
   const currency = body.currency === 'EUR' ? 'EUR' : 'USD';
-  const source = ['wardrobe', 'shop', 'mix'].includes(body.request.source ?? '') ? body.request.source : 'mix';
-
-  const messages: Anthropic.Beta.BetaMessageParam[] = [
-    {
-      role: 'user',
-      content: [
-        `Source: ${source}. Budget for everything I buy: ${body.request.budget ?? 0} ${currency}.`,
-        `My shopping city: ${city}. Look for stores there first.`,
-        `My profile: ${JSON.stringify(body.profile ?? {})}`,
-        `Pieces already on the mannequin: ${JSON.stringify(body.pinned ?? {})}`,
-        `Empty spots to complete: ${emptySlots.join(', ')}`,
-        `My wardrobe: ${JSON.stringify(body.wardrobe)}`,
-        `My request: ${JSON.stringify(body.request)}`,
-        `Complete my look. Write the title, the explanation, the names and every "why" in ${languageName}.`,
-      ].join('\n\n'),
-    },
-  ];
-
-  const tools: Anthropic.Beta.BetaToolUnion[] = [PROPOSE_LOOK];
-  if (source !== 'wardrobe') {
-    tools.unshift({ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 12 });
-    tools.unshift({
-      type: 'web_search_20260318',
-      name: 'web_search',
-      max_uses: 10,
-      ...(city === DEFAULT_CITY
-        ? { user_location: { type: 'approximate' as const, city: 'New York', region: 'New York', country: 'US', timezone: 'America/New_York' } }
-        : {}),
-    });
-  }
+  const source = ['wardrobe', 'shop', 'mix'].includes(body.request.source ?? '') ? body.request.source! : 'mix';
+  const budget = Math.max(0, Number(body.request.budget) || 0);
 
   try {
-    let containerId: string | undefined;
-    for (let i = 0; i <= MAX_RESUMES; i++) {
-      const response = await client.beta.messages.create({
-        model: 'claude-opus-5-5',
-        max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: { effort: 'medium' },
-        system: SYSTEM,
-        tools,
-        messages,
-        ...(containerId ? { container: containerId } : {}),
-      });
-      if (response.container?.id) containerId = response.container.id;
+    // Step 1: the plan.
+    const plan = await runUntilTool<Plan>(
+      {
+        system: PLAN_SYSTEM,
+        tools: [PLAN_LOOK],
+        effort: 'low',
+        content: [
+          `Source: ${source}. Budget for everything I buy: ${budget} ${currency}.`,
+          `My profile: ${JSON.stringify(body.profile ?? {})}`,
+          `Pieces already on the mannequin: ${JSON.stringify(body.pinned ?? {})}`,
+          `Empty spots to complete: ${emptySlots.join(', ')}`,
+          `My wardrobe: ${JSON.stringify(body.wardrobe)}`,
+          `My request: ${JSON.stringify(body.request)}`,
+          `Plan my look. Write the title and the explanation in ${languageName}.`,
+        ].join('\n\n'),
+      },
+      'plan_look',
+      deadline - 60_000,
+    );
+    if (!plan) return new Response('No plan', { status: 502 });
 
-      const call = response.content.find((b) => b.type === 'tool_use' && b.name === 'propose_look');
-      if (call && call.type === 'tool_use') {
-        const answer = await checkLinks(call.input as LookAnswer);
-        return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
-      }
-      if (response.stop_reason === 'refusal') return new Response('Refused', { status: 422 });
-      messages.push({ role: 'assistant', content: response.content });
-      if (response.stop_reason !== 'pause_turn') {
-        // The model answered without calling the tool: remind it.
-        messages.push({ role: 'user', content: 'Now call propose_look with the ideas.' });
-      }
+    const planned = plan.slots.filter((s) => emptySlots.includes(s.slot));
+
+    // Step 2: one product search per spot to buy, at the same time.
+    const searchTools: Anthropic.Beta.BetaToolUnion[] = [
+      {
+        type: 'web_search_20260318',
+        name: 'web_search',
+        max_uses: 4,
+        ...(city === DEFAULT_CITY
+          ? { user_location: { type: 'approximate' as const, city: 'New York', region: 'New York', country: 'US', timezone: 'America/New_York' } }
+          : {}),
+      },
+      { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5 },
+      PROPOSE_PRODUCTS,
+    ];
+    let spent = 0;
+    const shopBySlot = new Map<string, ShopIdea[]>();
+    if (source !== 'wardrobe') {
+      await Promise.all(
+        planned
+          .filter((s) => s.shoppingBrief.trim() && s.maxPrice > 0)
+          .map(async (s) => {
+            // Never let one spot's maximum push the total over the budget.
+            const maxPrice = Math.min(s.maxPrice, Math.max(0, budget - spent));
+            spent += maxPrice;
+            if (maxPrice <= 0) return;
+            const found = await runUntilTool<{ products: ShopIdea[] }>(
+              {
+                system: SHOP_SYSTEM,
+                tools: searchTools,
+                effort: 'low',
+                content: [
+                  `Brief: ${s.shoppingBrief}`,
+                  `Spot on the look: ${s.slot}. Maximum price: ${maxPrice} ${currency}.`,
+                  `Shopping city: ${city}. My profile (sizes, style): ${JSON.stringify(body.profile ?? {})}`,
+                  `Look: ${plan.title}. Pieces already chosen: ${JSON.stringify(body.pinned ?? {})}`,
+                  `Write the names and every "why" in ${languageName}.`,
+                ].join('\n\n'),
+              },
+              'propose_products',
+              deadline - 8_000,
+            ).catch((error) => {
+              console.error(`search ${s.slot}`, error);
+              return null;
+            });
+            const affordable = (found?.products ?? []).filter((p) => p.price > 0 && p.price <= maxPrice);
+            shopBySlot.set(s.slot, await checkLinks(affordable));
+          }),
+      );
     }
-    return new Response('No look', { status: 502 });
+
+    const answer = {
+      title: plan.title,
+      explanation: plan.explanation,
+      slots: planned.map((s) => ({
+        slot: s.slot,
+        wardrobeIds: source === 'shop' ? [] : s.wardrobeIds,
+        shop: shopBySlot.get(s.slot) ?? [],
+      })),
+    };
+    return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
   } catch (error) {
     if (error instanceof Anthropic.RateLimitError) return new Response('Rate limited', { status: 429 });
     if (error instanceof Anthropic.APIError) return new Response(`Upstream error ${error.status}`, { status: 502 });
