@@ -75,6 +75,9 @@ const en = {
     bodyPhotoHint: 'A full-length photo of you, standing and facing the camera, in fitted clothes, against a plain background. It stays on your phone and is only sent when you tap “Try it on me”.',
     takePhoto: 'Take a photo',
     gallery: 'Gallery',
+    changePhoto: 'Change',
+    addPhoto: 'Add my photo',
+    tapToChange: 'Tap your photo to change it.',
   },
   outfits: {
     title: 'Your outfits',
@@ -256,6 +259,9 @@ const fr: Strings = {
     bodyPhotoHint: 'Une photo de toi en pied, debout et de face, avec des vêtements près du corps, sur un fond uni. Elle reste sur ton téléphone et n’est envoyée que quand tu touches « Essayer sur moi ».',
     takePhoto: 'Prendre une photo',
     gallery: 'Galerie',
+    changePhoto: 'Changer',
+    addPhoto: 'Ajouter ma photo',
+    tapToChange: 'Touche ta photo pour la changer.',
   },
   outfits: {
     title: 'Tes tenues',

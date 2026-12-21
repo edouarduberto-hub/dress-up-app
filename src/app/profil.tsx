@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Button } from '@/components/Button';
@@ -9,7 +8,8 @@ import { Field } from '@/components/Field';
 import { TagGroup, toggle } from '@/components/TagGroup';
 import { EMPTY_PROFILE, getProfile, MORPHOLOGIES, saveProfile, SILHOUETTES, STYLES, type Profile } from '@/lib/profile';
 import { useSettings } from '@/lib/settings';
-import { photoUri, saveBodyPhoto } from '@/lib/wardrobe';
+import { changeBodyPhoto } from '@/lib/bodyPhoto';
+import { photoUri } from '@/lib/wardrobe';
 import { colors, radius, spacing, type } from '@/theme';
 
 export default function ProfileScreen() {
@@ -24,21 +24,9 @@ export default function ProfileScreen() {
 
   const set = <K extends keyof Profile>(key: K) => (value: Profile[K]) => setP((prev) => ({ ...prev, [key]: value }));
 
-  async function choosePhoto(camera: boolean) {
-    if (camera) {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert(t.add.cameraTitle, t.add.cameraText);
-        return;
-      }
-    }
-    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6 };
-    const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
-    if (result.canceled) return;
-    const name = await saveBodyPhoto(result.assets[0].uri, p.bodyPhoto);
-    const next = { ...p, bodyPhoto: name };
-    setP(next);
-    await saveProfile(db, next);
+  async function changePhoto() {
+    const name = await changeBodyPhoto(db, t);
+    if (name) setP((prev) => ({ ...prev, bodyPhoto: name }));
   }
 
   async function save() {
@@ -66,17 +54,25 @@ export default function ProfileScreen() {
       <View style={styles.section}>
         <Text style={type.eyebrow}>{t.profile.bodyPhoto}</Text>
         <View style={styles.photoRow}>
-          {p.bodyPhoto ? (
-            <Image source={{ uri: photoUri(p.bodyPhoto) }} style={styles.body} contentFit="cover" />
-          ) : (
-            <View style={[styles.body, styles.bodyEmpty]}>
-              <View style={styles.head} />
+          <Pressable
+            onPress={changePhoto}
+            accessibilityRole="button"
+            accessibilityLabel={p.bodyPhoto ? t.profile.changePhoto : t.profile.addPhoto}
+          >
+            {p.bodyPhoto ? (
+              <Image source={{ uri: photoUri(p.bodyPhoto) }} style={styles.body} contentFit="cover" />
+            ) : (
+              <View style={[styles.body, styles.bodyEmpty]}>
+                <View style={styles.head} />
+              </View>
+            )}
+            <View style={styles.changeChip}>
+              <Text style={styles.changeText}>{p.bodyPhoto ? t.profile.changePhoto : t.profile.addPhoto}</Text>
             </View>
-          )}
+          </Pressable>
           <View style={{ flex: 1, gap: spacing.sm }}>
             <Text style={styles.intro}>{t.profile.bodyPhotoHint}</Text>
-            <Button label={t.profile.takePhoto} onPress={() => choosePhoto(true)} />
-            <Button label={t.profile.gallery} variant="outline" onPress={() => choosePhoto(false)} />
+            <Text style={styles.intro}>{t.profile.tapToChange}</Text>
           </View>
         </View>
       </View>
@@ -107,5 +103,15 @@ const styles = StyleSheet.create({
   photoRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
   body: { width: 120, aspectRatio: 3 / 4, borderRadius: radius.card, backgroundColor: colors.linen },
   bodyEmpty: { alignItems: 'center', paddingTop: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.gold },
+  changeChip: {
+    position: 'absolute',
+    bottom: 8,
+    alignSelf: 'center',
+    backgroundColor: colors.ink,
+    borderRadius: radius.chip,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  changeText: { color: colors.ivory, fontSize: 12, fontWeight: '500' },
   head: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: colors.gold },
 });

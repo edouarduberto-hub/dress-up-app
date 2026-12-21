@@ -26,12 +26,14 @@ type Props = {
   bodyPhoto?: string;
   /** Shown over the figure: a hint, a loader, a button. */
   overlay?: ReactNode;
+  /** Tapping the person, e.g. to change their photo. */
+  onFigurePress?: () => void;
 };
 
 const LEFT: Slot[] = ['outerwear', 'top', 'accessory'];
 const RIGHT: Slot[] = ['bottom', 'shoes'];
 
-export function Mannequin({ slots, onPress, render, bodyPhoto, overlay }: Props) {
+export function Mannequin({ slots, onPress, render, bodyPhoto, overlay, onFigurePress }: Props) {
   const column = (list: Slot[]) => (
     <View style={styles.column}>
       {list.map((slot) => (
@@ -42,7 +44,7 @@ export function Mannequin({ slots, onPress, render, bodyPhoto, overlay }: Props)
   return (
     <View style={styles.wrap}>
       {column(LEFT)}
-      <View style={styles.figure}>
+      <Pressable style={styles.figure} onPress={onFigurePress} disabled={!onFigurePress} accessibilityRole="button">
         {render ? (
           <Image source={{ uri: render }} style={StyleSheet.absoluteFill} contentFit="contain" transition={300} />
         ) : bodyPhoto ? (
@@ -51,7 +53,7 @@ export function Mannequin({ slots, onPress, render, bodyPhoto, overlay }: Props)
           <Silhouette />
         )}
         {overlay && <View style={styles.overlay}>{overlay}</View>}
-      </View>
+      </Pressable>
       {column(RIGHT)}
     </View>
   );

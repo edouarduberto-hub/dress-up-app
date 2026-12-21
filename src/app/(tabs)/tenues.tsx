@@ -31,6 +31,7 @@ import {
 } from '@/lib/outfits';
 import { getProfile, isProfileComplete, type Profile } from '@/lib/profile';
 import { useSettings } from '@/lib/settings';
+import { changeBodyPhoto } from '@/lib/bodyPhoto';
 import { completeLook } from '@/lib/stylist';
 import { tryOn } from '@/lib/tryon';
 import { aiEnabled } from '@/lib/supabase';
@@ -187,6 +188,14 @@ export default function Looks() {
     return name;
   }
 
+  /** Tapping the person offers to change their photo; a new photo clears the try-on. */
+  async function changePhoto() {
+    const name = await changeBodyPhoto(db, t);
+    if (!name) return;
+    setProfile((p) => (p ? { ...p, bodyPhoto: name } : p));
+    setRender(null);
+  }
+
   async function tryOnViewing() {
     if (!viewing) return;
     const name = await runTryOn(viewing.picks);
@@ -294,6 +303,7 @@ export default function Looks() {
         <Mannequin
           slots={slotViews(picks, true)}
           onPress={setPickerSlot}
+          onFigurePress={changePhoto}
           render={render ? photoUri(render) : undefined}
           bodyPhoto={bodyUri}
           overlay={
