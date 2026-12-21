@@ -12,6 +12,8 @@ export type Profile = {
   notes: string;
   /** File name of the full-length photo used for the try-on, in the app's documents folder. */
   bodyPhoto: string;
+  /** Result of the photo check: true passed, false failed, null not checked. */
+  bodyPhotoOk: boolean | null;
 };
 
 export const EMPTY_PROFILE: Profile = {
@@ -25,6 +27,7 @@ export const EMPTY_PROFILE: Profile = {
   styles: [],
   notes: '',
   bodyPhoto: '',
+  bodyPhotoOk: null,
 };
 
 export const SILHOUETTES = ['women', 'men', 'neutral'] as const;

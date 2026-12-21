@@ -28,7 +28,9 @@ L'app est en anglais par défaut, avec le français au choix dans **Settings / R
   « I bought it » ajoute la pièce à ta penderie.
   « Try it on me » habille ta photo (ajoutée dans le profil) avec le look, au centre du personnage,
   grâce à l'essayage virtuel FASHN (fonction `try-on`, haut, bas, robe et veste ; pas encore les
-  chaussures ni les accessoires). Environ 0,075 $ par pièce essayée.
+  chaussures ni les accessoires). Environ 0,075 $ par pièce essayée. Chaque nouvelle photo est
+  vérifiée par la fonction `check-photo` (corps entier, de face, seul, bien éclairé), avec des conseils
+  pour la reprendre. Toucher sa photo (profil ou personnage) permet de la changer.
 - **Settings** : langue, ville pour les achats (Manhattan par défaut) et devise (dollar par défaut).
 
 ## Analyse automatique par l'IA (optionnelle)

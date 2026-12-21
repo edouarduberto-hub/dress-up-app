@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -14,7 +14,8 @@ import { colors, radius, spacing, type } from '@/theme';
 
 export default function ProfileScreen() {
   const db = useSQLiteContext();
-  const { t, label } = useSettings();
+  const { t, label, settings } = useSettings();
+  const [checking, setChecking] = useState(false);
   const [p, setP] = useState<Profile>(EMPTY_PROFILE);
   const [saving, setSaving] = useState(false);
 
@@ -25,8 +26,8 @@ export default function ProfileScreen() {
   const set = <K extends keyof Profile>(key: K) => (value: Profile[K]) => setP((prev) => ({ ...prev, [key]: value }));
 
   async function changePhoto() {
-    const name = await changeBodyPhoto(db, t);
-    if (name) setP((prev) => ({ ...prev, bodyPhoto: name }));
+    const result = await changeBodyPhoto(db, t, settings.language, setChecking);
+    if (result) setP((prev) => ({ ...prev, bodyPhoto: result.name, bodyPhotoOk: result.ok }));
   }
 
   async function save() {
@@ -56,6 +57,7 @@ export default function ProfileScreen() {
         <View style={styles.photoRow}>
           <Pressable
             onPress={changePhoto}
+            disabled={checking}
             accessibilityRole="button"
             accessibilityLabel={p.bodyPhoto ? t.profile.changePhoto : t.profile.addPhoto}
           >
@@ -66,12 +68,24 @@ export default function ProfileScreen() {
                 <View style={styles.head} />
               </View>
             )}
+            {checking && (
+              <View style={styles.checking}>
+                <ActivityIndicator color={colors.ivory} />
+              </View>
+            )}
             <View style={styles.changeChip}>
               <Text style={styles.changeText}>{p.bodyPhoto ? t.profile.changePhoto : t.profile.addPhoto}</Text>
             </View>
           </Pressable>
           <View style={{ flex: 1, gap: spacing.sm }}>
             <Text style={styles.intro}>{t.profile.bodyPhotoHint}</Text>
+            {checking ? (
+              <Text style={styles.status}>{t.profile.checking}</Text>
+            ) : p.bodyPhoto ? (
+              <Text style={[styles.status, p.bodyPhotoOk === false && { color: colors.goldText }]}>
+                {p.bodyPhotoOk === true ? `✓ ${t.profile.photoOk}` : p.bodyPhotoOk === false ? t.profile.photoNotOk : t.profile.photoUnchecked}
+              </Text>
+            ) : null}
             <Text style={styles.intro}>{t.profile.tapToChange}</Text>
           </View>
         </View>
@@ -103,6 +117,18 @@ const styles = StyleSheet.create({
   photoRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
   body: { width: 120, aspectRatio: 3 / 4, borderRadius: radius.card, backgroundColor: colors.linen },
   bodyEmpty: { alignItems: 'center', paddingTop: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.gold },
+  checking: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: radius.card,
+    backgroundColor: 'rgba(11,19,31,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  status: { fontSize: 13, fontWeight: '600', color: colors.ink, lineHeight: 18 },
   changeChip: {
     position: 'absolute',
     bottom: 8,

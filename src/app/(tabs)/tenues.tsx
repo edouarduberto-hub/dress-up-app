@@ -63,6 +63,7 @@ export default function Looks() {
   const [note, setNote] = useState<string | null>(null);
   const [render, setRender] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
+  const [checkingPhoto, setCheckingPhoto] = useState(false);
 
   const reload = useCallback(() => {
     getProfile(db).then(setProfile);
@@ -181,6 +182,18 @@ export default function Looks() {
       ]);
       return null;
     }
+    if (profile.bodyPhotoOk === false) {
+      const goOn = await new Promise<boolean>((resolve) =>
+        Alert.alert(t.look.tryOn, t.look.tryOnUncheckedText, [
+          { text: t.look.changePhoto, onPress: () => resolve(false) },
+          { text: t.look.tryAnyway, onPress: () => resolve(true) },
+        ]),
+      );
+      if (!goOn) {
+        changePhoto();
+        return null;
+      }
+    }
     setRendering(true);
     const name = await tryOn(profile.bodyPhoto, look, byId).catch(() => null);
     setRendering(false);
@@ -190,9 +203,9 @@ export default function Looks() {
 
   /** Tapping the person offers to change their photo; a new photo clears the try-on. */
   async function changePhoto() {
-    const name = await changeBodyPhoto(db, t);
-    if (!name) return;
-    setProfile((p) => (p ? { ...p, bodyPhoto: name } : p));
+    const result = await changeBodyPhoto(db, t, settings.language, setCheckingPhoto);
+    if (!result) return;
+    setProfile((p) => (p ? { ...p, bodyPhoto: result.name, bodyPhotoOk: result.ok } : p));
     setRender(null);
   }
 
@@ -420,11 +433,11 @@ export default function Looks() {
 
   // Render helpers (plain functions, not components, so cards keep their images between renders).
   function tryOnOverlay(hasRender: boolean, onPress: () => void) {
-    if (rendering) {
+    if (rendering || checkingPhoto) {
       return (
         <View style={styles.pill}>
           <ActivityIndicator color={colors.ivory} />
-          <Text style={styles.pillText}>{t.look.tryOnLoading}</Text>
+          <Text style={styles.pillText}>{checkingPhoto ? t.profile.checking : t.look.tryOnLoading}</Text>
         </View>
       );
     }
