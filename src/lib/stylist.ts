@@ -12,6 +12,7 @@ import {
 } from './outfits';
 import type { Profile } from './profile';
 import type { Settings } from './settings';
+import { currentPlace } from './location';
 import type { Garment } from './wardrobe';
 
 type StylistAnswer = {
@@ -33,10 +34,13 @@ export async function completeLook(
   // Older profiles may still hold a city: the shopping city now comes from the settings.
   const { city: _oldCity, ...cleanProfile } = profile as Profile & { city?: string };
   const byId = new Map(garments.map((g) => [g.id, g]));
+  // Where the person is now (when allowed): stores around them, look adapted to the place.
+  const place = settings.useLocation ? await currentPlace() : null;
   const answer = await callFunction<StylistAnswer>('suggest-outfit', {
     profile: cleanProfile,
     language: settings.language,
-    city: settings.city,
+    city: place?.label ?? settings.city,
+    ...(place ? { location: { city: place.city, region: place.region, country: place.country, timezone: place.timezone } } : {}),
     currency: settings.currency,
     request,
     wardrobe: wardrobeSummary(garments),

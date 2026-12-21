@@ -115,6 +115,8 @@ const SHOP_SYSTEM = `You find clothes to buy for the Easy Dress app.
   Never give a search results page, a category, a collection or a list of products. When search only gives you
   a list, open it with web_fetch and take the link of one product from it. Open each product page with web_fetch
   to check its name, price and availability before giving it.
+- When a store shows prices in another currency than the requested one, convert them (approximate rate) and keep
+  the converted price under the maximum.
 - Only give links and prices you saw; never invent them. Be quick: a few searches and fetches are enough.
 - Call propose_products once.`;
 
@@ -239,7 +241,29 @@ type Body = {
   language?: string;
   city?: string;
   currency?: string;
+  /** Where the phone is (city level), when the person allows it. */
+  location?: { city?: string; region?: string; country?: string; timezone?: string };
 };
+
+/** Search location for the web search tool: the phone's city when known, Manhattan by default. */
+function searchLocation(body: Body, city: string) {
+  const loc = body.location;
+  const country = typeof loc?.country === 'string' && /^[A-Z]{2}$/.test(loc.country) ? loc.country : '';
+  if (loc?.city && country) {
+    const timezone = typeof loc.timezone === 'string' && /^[A-Za-z_]+\/[A-Za-z_\/-]+$/.test(loc.timezone) ? loc.timezone : undefined;
+    return {
+      type: 'approximate' as const,
+      city: String(loc.city).slice(0, 80),
+      ...(loc.region ? { region: String(loc.region).slice(0, 80) } : {}),
+      country,
+      ...(timezone ? { timezone } : {}),
+    };
+  }
+  if (city === DEFAULT_CITY) {
+    return { type: 'approximate' as const, city: 'New York', region: 'New York', country: 'US', timezone: 'America/New_York' };
+  }
+  return undefined;
+}
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
@@ -271,6 +295,7 @@ Deno.serve(async (req) => {
         effort: 'low',
         content: [
           `Source: ${source}. Budget for everything I buy: ${budget} ${currency}.`,
+          `Where I am now: ${city}. Adapt the look to this place and its weather this time of year.`,
           `My profile: ${JSON.stringify(body.profile ?? {})}`,
           `Pieces already on the mannequin: ${JSON.stringify(body.pinned ?? {})}`,
           `Empty spots to complete: ${emptySlots.join(', ')}`,
@@ -316,9 +341,7 @@ Deno.serve(async (req) => {
         type: 'web_search_20260318',
         name: 'web_search',
         max_uses: 5,
-        ...(city === DEFAULT_CITY
-          ? { user_location: { type: 'approximate' as const, city: 'New York', region: 'New York', country: 'US', timezone: 'America/New_York' } }
-          : {}),
+        ...(searchLocation(body, city) ? { user_location: searchLocation(body, city) } : {}),
       },
       { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 6 },
       PROPOSE_PRODUCTS,
@@ -336,7 +359,7 @@ Deno.serve(async (req) => {
             `Brief: ${s.shoppingBrief}`,
             `Spot on the look: ${s.slot}. Maximum price: ${maxPrice} ${currency}. ` +
               `Aim for about ${Math.round(maxPrice * 0.8)} ${currency}, never below ${Math.round(maxPrice * 0.5)}.`,
-            `Shopping city: ${city}. My profile (gender, sizes, style): ${JSON.stringify(body.profile ?? {})}`,
+            `Where I am now (look for stores around here first): ${city}. My profile (gender, sizes, style): ${JSON.stringify(body.profile ?? {})}`,
             `Look: ${plan.title}. Pieces already chosen: ${JSON.stringify(body.pinned ?? {})}`,
             ...(retry
               ? ['A first search found nothing usable. Widen it: other stores, other close styles. Return at least one product.']

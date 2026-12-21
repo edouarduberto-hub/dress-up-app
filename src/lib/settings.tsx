@@ -9,9 +9,15 @@ export const CURRENCIES = [
 ] as const;
 export type Currency = (typeof CURRENCIES)[number]['key'];
 
-export type Settings = { language: Lang; city: string; currency: Currency };
+export type Settings = {
+  language: Lang;
+  city: string;
+  currency: Currency;
+  /** Look for stores where the phone is, instead of the city above. */
+  useLocation: boolean;
+};
 
-export const DEFAULT_SETTINGS: Settings = { language: 'en', city: 'Manhattan, New York', currency: 'USD' };
+export const DEFAULT_SETTINGS: Settings = { language: 'en', city: 'Manhattan, New York', currency: 'USD', useLocation: true };
 
 async function loadSettings(db: SQLiteDatabase): Promise<Settings> {
   const row = await db.getFirstAsync<{ data: string }>('SELECT data FROM settings WHERE id = 1');

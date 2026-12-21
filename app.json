@@ -23,7 +23,9 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.edouarduberto.easydress",
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -48,6 +50,16 @@
           "imageWidth": 180,
           "resizeMode": "contain",
           "backgroundColor": "#F7F4EF"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Easy Dress uses your location to find stores near you and adapt your look to where you are.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
         }
       ]
     ],
