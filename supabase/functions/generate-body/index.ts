@@ -47,8 +47,9 @@ function prompt(b: Body): string {
     .join(', ');
   const shape = typeof b.shape === 'string' ? SHAPES[b.shape] : undefined;
   return [
-    `Full-length photo of this ${person}, standing straight and facing the camera, the whole body visible from the top of the head to the feet.`,
-    details && `Body with realistic proportions for these measurements: ${details}.`,
+    `Full-length photo of this adult ${person}, standing straight and facing the camera, the whole body visible from the top of the head to the feet.`,
+    'Realistic adult proportions: the head is about one eighth of the total height, long legs (the legs make up about half of the height), natural neck and torso length. Not short, not stocky, not childlike.',
+    details && `Body matching these measurements: ${details}.`,
     shape && `Body shape: ${shape}.`,
     'Arms relaxed along the body, slightly away from the torso.',
     'Wearing a plain fitted white t-shirt, fitted dark trousers and plain white sneakers.',
@@ -92,7 +93,8 @@ Deno.serve(async (req) => {
         inputs: {
           face_image: face,
           prompt: prompt(body),
-          aspect_ratio: '2:3',
+          // A tall frame leaves room for the whole body with its real proportions.
+          aspect_ratio: '9:16',
           resolution: '1k',
           generation_mode: 'balanced',
           output_format: 'jpeg',
