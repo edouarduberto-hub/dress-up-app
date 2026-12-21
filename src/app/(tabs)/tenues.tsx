@@ -64,6 +64,7 @@ export default function Looks() {
   const [note, setNote] = useState<string | null>(null);
   const [render, setRender] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
+  const [renderMissing, setRenderMissing] = useState<Slot[]>([]);
   const [checkingPhoto, setCheckingPhoto] = useState(false);
   const [searchingSlot, setSearchingSlot] = useState<Slot | null>(null);
 
@@ -239,8 +240,8 @@ export default function Looks() {
     setRender(null);
   }
 
-  /** Dresses the person's photo in the look; returns the picture's file name. */
-  async function runTryOn(look: Picks): Promise<string | null> {
+  /** Dresses the person's photo in the look; returns the picture's file name and the pieces it lacks. */
+  async function runTryOn(look: Picks): Promise<{ file: string; missing: Slot[] } | null> {
     if (!aiEnabled) {
       Alert.alert(t.look.tryOn, t.look.tryOnNotAvailable);
       return null;
@@ -277,8 +278,9 @@ export default function Looks() {
           ? `${t.look.tryOnNoPhotos}\n\n(${'details' in result ? result.details : ''})`
           : `${t.look.tryOnFailed}\n\n(${result.error})`,
       );
+      return null;
     }
-    return result.file;
+    return { file: result.file, missing: result.missing };
   }
 
   /** Tapping the person offers to change their photo; a new photo clears the try-on. */
@@ -291,9 +293,9 @@ export default function Looks() {
 
   async function tryOnViewing() {
     if (!viewing) return;
-    const name = await runTryOn(viewing.picks);
-    if (!name) return;
-    const updated = { ...viewing, render: name };
+    const result = await runTryOn(viewing.picks);
+    if (!result) return;
+    const updated = { ...viewing, render: result.file, renderMissing: result.missing };
     await saveLook(db, updated);
     setViewing(updated);
     reload();
@@ -314,7 +316,7 @@ export default function Looks() {
       request: { event, details: details.trim(), when: when.trim(), budget: budgetValue, source },
       picks,
       explanation: proposal.explanation,
-      ...(render ? { render } : {}),
+      ...(render ? { render, renderMissing } : {}),
     });
     await saveLook(db, look);
     reset();
@@ -336,7 +338,11 @@ export default function Looks() {
     ]);
 
   const bodyUri = profile?.bodyPhoto ? photoUri(profile.bodyPhoto) : undefined;
-  const hasUnshown = (look: Picks) => Boolean(look.shoes || look.accessory);
+  /** Names of the pieces the try-on picture does not show: shoes, accessories, and pieces without a photo. */
+  const notShown = (look: Picks, missing: Slot[] = []) =>
+    SLOTS.filter((slot) => look[slot] && (slot === 'shoes' || slot === 'accessory' || missing.includes(slot)))
+      .map((slot) => t.look.slots[slot].toLowerCase())
+      .join(', ');
 
   const pickerPieces = pickerSlot
     ? garments.filter(
@@ -371,7 +377,9 @@ export default function Looks() {
             bodyPhoto={bodyUri}
             overlay={tryOnOverlay(Boolean(viewing.render), tryOnViewing)}
           />
-          {viewing.render && hasUnshown(viewing.picks) && <Text style={styles.muted}>{t.look.tryOnLimits}</Text>}
+          {viewing.render && notShown(viewing.picks, viewing.renderMissing) !== '' && (
+            <Text style={styles.muted}>{t.look.tryOnLimits(notShown(viewing.picks, viewing.renderMissing))}</Text>
+          )}
           {renderShoppingList(viewing.picks)}
           <View style={styles.whyBox}>
             <Text style={type.eyebrow}>{t.outfits.why}</Text>
@@ -420,11 +428,17 @@ export default function Looks() {
           bodyPhoto={bodyUri}
           overlay={
             Object.keys(picks).length > 0
-              ? tryOnOverlay(Boolean(render), async () => setRender(await runTryOn(picks)))
+              ? tryOnOverlay(Boolean(render), async () => {
+                  const result = await runTryOn(picks);
+                  setRender(result?.file ?? null);
+                  setRenderMissing(result?.missing ?? []);
+                })
               : undefined
           }
         />
-        {render && hasUnshown(picks) && <Text style={styles.muted}>{t.look.tryOnLimits}</Text>}
+        {render && notShown(picks, renderMissing) !== '' && (
+          <Text style={styles.muted}>{t.look.tryOnLimits(notShown(picks, renderMissing))}</Text>
+        )}
 
         {source !== 'wardrobe' && budgetValue > 0 && proposal && (
           <View style={{ gap: 6 }}>

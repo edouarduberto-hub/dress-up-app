@@ -7,7 +7,7 @@ const CATEGORIES = ['tops', 'bottoms', 'one-pieces'];
 const MAX_GARMENTS = 3;
 const STEP_TIMEOUT_MS = 60_000;
 
-type Garment = { image?: string; url?: string; category: string };
+type Garment = { slot?: string; image?: string; url?: string; category: string };
 
 const isImage = (v: unknown): v is string =>
   typeof v === 'string' && (v.startsWith('https://') || v.startsWith('data:image/')) && v.length < 10_000_000;
@@ -86,6 +86,8 @@ Deno.serve(async (req) => {
     .filter((g) => CATEGORIES.includes(g?.category))
     .slice(0, MAX_GARMENTS);
   // Pieces to buy may come with only their product page: read their photo from it.
+  // A piece with no photo is left out: the look is still shown with the others.
+  const skipped: string[] = [];
   const garments = (
     await Promise.all(
       requested.map(async (g) => {
@@ -94,6 +96,7 @@ Deno.serve(async (req) => {
           const image = await productPhoto(g.url);
           if (image) return { ...g, image };
         }
+        if (typeof g.slot === 'string') skipped.push(g.slot);
         return null;
       }),
     )
@@ -101,14 +104,21 @@ Deno.serve(async (req) => {
   if (!isImage(body.model)) return new Response('Missing photo of the person', { status: 400 });
   if (garments.length === 0) return new Response('No photo found for these pieces', { status: 422 });
 
-  try {
-    let current = body.model;
-    for (const garment of garments) current = await putOn(current, garment);
-    return new Response(JSON.stringify({ image: current }), { headers: { 'Content-Type': 'application/json' } });
-  } catch (error) {
-    console.error(error);
-    // The message names the step that failed (no secret in it), so the app can show it.
-    const message = error instanceof Error ? error.message : String(error);
-    return new Response(`Try-on failed: ${message}`, { status: 502 });
+  // Each piece is put on in turn. If one fails, it is skipped and the others are still put on.
+  let current = body.model;
+  const errors: string[] = [];
+  for (const garment of garments) {
+    try {
+      current = await putOn(current, garment);
+    } catch (error) {
+      console.error(error);
+      errors.push(error instanceof Error ? error.message : String(error));
+      if (typeof garment.slot === 'string') skipped.push(garment.slot);
+    }
   }
+  if (errors.length === garments.length) {
+    // The message names the step that failed (no secret in it), so the app can show it.
+    return new Response(`Try-on failed: ${errors.join(' | ')}`, { status: 502 });
+  }
+  return new Response(JSON.stringify({ image: current, skipped }), { headers: { 'Content-Type': 'application/json' } });
 });

@@ -62,6 +62,8 @@ export type Look = {
   explanation: string;
   /** File name of the try-on picture, in the app's documents folder. */
   render?: string;
+  /** Pieces of the look that the try-on picture could not show (no photo, or failed). */
+  renderMissing?: Slot[];
   createdAt: number;
 };
 
