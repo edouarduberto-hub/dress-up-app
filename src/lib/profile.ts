@@ -8,6 +8,8 @@ export type Profile = {
   /** Optional measurements, as typed (e.g. 165 lb, 32 in): they make the made-up body more precise. */
   weight: string;
   chest: string;
+  /** Women only: bra size, band and cup (e.g. 34B or 85B). */
+  braSize: string;
   waist: string;
   hips: string;
   topSize: string;
@@ -29,6 +31,7 @@ export const EMPTY_PROFILE: Profile = {
   heightCm: '',
   weight: '',
   chest: '',
+  braSize: '',
   waist: '',
   hips: '',
   topSize: '',

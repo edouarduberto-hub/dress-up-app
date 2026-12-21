@@ -20,6 +20,7 @@ type Body = {
   height?: unknown;
   weight?: unknown;
   chest?: unknown;
+  bra?: unknown;
   waist?: unknown;
   hips?: unknown;
   shape?: unknown;
@@ -37,6 +38,7 @@ function prompt(b: Body): string {
     ['height', measure(b.height)],
     ['weight', measure(b.weight)],
     [person === 'man' ? 'chest' : 'bust', measure(b.chest)],
+    ['bra size (band and cup)', person === 'woman' ? measure(b.bra) : ''],
     ['waist', measure(b.waist)],
     ['hips', measure(b.hips)],
   ]

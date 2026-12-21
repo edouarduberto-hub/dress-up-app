@@ -52,8 +52,16 @@ export default function ProfileScreen() {
       <Text style={type.eyebrow}>{t.profile.measurements}</Text>
       <View style={styles.row}>
         <Field label={t.profile.weight} value={p.weight} onChangeText={set('weight')} placeholder={t.profile.weightPlaceholder} />
-        <Field label={t.profile.chest} value={p.chest} onChangeText={set('chest')} placeholder={t.profile.chestPlaceholder} />
+        <Field
+          label={p.gender === 'woman' ? t.profile.bust : t.profile.chest}
+          value={p.chest}
+          onChangeText={set('chest')}
+          placeholder={p.gender === 'woman' ? t.profile.bustPlaceholder : t.profile.chestPlaceholder}
+        />
       </View>
+      {p.gender === 'woman' && (
+        <Field label={t.profile.braSize} value={p.braSize} onChangeText={set('braSize')} placeholder={t.profile.braSizePlaceholder} autoCapitalize="characters" />
+      )}
       <View style={styles.row}>
         <Field label={t.profile.waist} value={p.waist} onChangeText={set('waist')} placeholder={t.profile.waistPlaceholder} />
         <Field label={t.profile.hips} value={p.hips} onChangeText={set('hips')} placeholder={t.profile.hipsPlaceholder} />

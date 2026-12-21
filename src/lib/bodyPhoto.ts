@@ -136,6 +136,7 @@ async function fromFace(
       height: profile.heightCm,
       weight: profile.weight,
       chest: profile.chest,
+      bra: profile.gender === 'woman' ? profile.braSize : '',
       waist: profile.waist,
       hips: profile.hips,
       shape: profile.morphology,
